@@ -1,0 +1,94 @@
+name: Nightly
+
+# What pull requests leave out to stay fast: every fuzz suite over a wider range of seeds, every
+# crosshair at every pixel ratio, every day of the time zone tables since 2000 (LUMEN_TEST_SCOPE, see
+# packages/engine/test/scope.ts), and the mark renderer comparison whatever changed. A failed
+# scheduled run opens an issue, or adds to the one still open; a run that passes again closes it.
+on:
+  schedule:
+    # 04:00 in Seoul.
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    name: Unit tests, wide
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+        env:
+          LUMEN_TEST_SCOPE: nightly
+
+  browser:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: playwright
+        run: echo "version=$(pnpm --filter @lumen-ticks/benchmarks exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - run: pnpm --filter @lumen-ticks/benchmarks exec playwright install chromium
+      - name: Check keyboard navigation and the accessibility tree
+        run: node benchmarks/runner/accessibility.mjs
+      - name: Compare mark renderers and exercise GPU fallback
+        run: node benchmarks/runner/mark-charts.mjs --software-gl --mode webgl2,pending,canvas-only --dpr 1
+
+  # The only job whose token may write, and it runs no code of the repository or of any action.
+  report:
+    name: Report
+    needs: [unit, browser]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Nightly checks are failing
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+    steps:
+      - run: |
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | first | .number // empty")
+          if [ "$FAILED" = true ]; then
+            body="The nightly run at $RUN failed on ${GITHUB_SHA::7}."
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "$body"
+            else
+              gh issue create --title "$TITLE" --body "$body
+
+          Run the wide tests locally with \`LUMEN_TEST_SCOPE=nightly pnpm test\`, or one fuzz suite over chosen seeds with \`FUZZ_SEEDS=first..last\`."
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "The nightly run at $RUN passed."
+          fi
