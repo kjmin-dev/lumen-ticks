@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const src = (name: string, entry = 'index.ts') =>
 	fileURLToPath(new URL(`./packages/${name}/src/${entry}`, import.meta.url));
@@ -23,7 +23,22 @@ export default defineConfig({
 		},
 	},
 	test: {
-		environment: 'happy-dom',
-		include: ['packages/*/test/**/*.test.ts', 'benchmarks/test/**/*.test.ts'],
+		projects: [
+			{
+				// The engine runs in a worker or on the main thread without a document: no DOM to set up
+				// for each of its files.
+				extends: true,
+				test: { name: 'engine', environment: 'node', include: ['packages/engine/test/**/*.test.ts'] },
+			},
+			{
+				extends: true,
+				test: {
+					name: 'dom',
+					environment: 'happy-dom',
+					include: ['packages/*/test/**/*.test.ts', 'benchmarks/test/**/*.test.ts'],
+					exclude: [...configDefaults.exclude, 'packages/engine/test/**'],
+				},
+			},
+		],
 	},
 });

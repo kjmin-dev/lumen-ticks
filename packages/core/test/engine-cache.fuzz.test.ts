@@ -8,6 +8,7 @@ import {
 	levelShift,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
+import { fuzzSeeds, seedTimeout } from '../../engine/test/scope';
 import { type LevelWindow, WindowCache } from '../src/data/window-cache';
 
 type Kind = 'ohlcv' | 'line';
@@ -276,13 +277,14 @@ function randomOp(r: () => number, model: Model, ids: { next: number }): Op | nu
 		const big = r() < 0.15;
 		const n = 1 + (big ? 8000 + Math.floor(r() * 9000) : Math.floor(r() * 300));
 		const firstT = s.t[0]!;
-		// times strictly below firstT
+		// times strictly below firstT, made going back from it (then put in order)
 		const times: number[] = [];
 		let t = firstT;
 		for (let i = 0; i < n; i++) {
 			t -= 1 + Math.floor(r() * 3);
-			times.unshift(t);
+			times.push(t);
 		}
+		times.reverse();
 		const data = new Float64Array(n * (cols(s.kind) + 1));
 		const vals: number[][] = Array.from({ length: cols(s.kind) }, () => []);
 		for (let i = 0; i < n; i++) {
@@ -398,17 +400,33 @@ function runOne(seed: number, steps: number): string | null {
  * background build in between. After every event, each cached row or bucket the cache does not report as
  * stale is compared with a straightforward model of what the engine should hold.
  */
+const singleSeeds = fuzzSeeds(
+	Array.from({ length: 40 }, (_, i) => i + 1),
+	120,
+);
+const pairSeeds = fuzzSeeds(
+	Array.from({ length: 30 }, (_, i) => i + 1),
+	90,
+);
+
 describe('engine and window cache against a model', () => {
-	it('never shows a row that differs from the model', () => {
-		const failures: string[] = [];
-		for (let seed = 1; seed <= 40 && failures.length < 3; seed++) {
-			const failure = runOne(seed, 150);
-			if (failure !== null) {
-				failures.push(failure);
+	it(
+		'never shows a row that differs from the model',
+		() => {
+			const failures: string[] = [];
+			for (const seed of singleSeeds) {
+				if (failures.length >= 3) {
+					break;
+				}
+				const failure = runOne(seed, 150);
+				if (failure !== null) {
+					failures.push(failure);
+				}
 			}
-		}
-		expect(failures).toEqual([]);
-	}, 120_000);
+			expect(failures).toEqual([]);
+		},
+		seedTimeout(singleSeeds, 3_000),
+	);
 });
 
 /** Whether two windows hold the same items, times and values. Returns what differs first, or null. */
@@ -598,14 +616,21 @@ function runPair(seed: number, steps: number): string | null {
 }
 
 describe('a client that names the levels it holds', () => {
-	it('holds what a client patched at every level holds, with events arriving late', () => {
-		const failures: string[] = [];
-		for (let seed = 1; seed <= 30 && failures.length < 3; seed++) {
-			const failure = runPair(seed, 150);
-			if (failure !== null) {
-				failures.push(failure);
+	it(
+		'holds what a client patched at every level holds, with events arriving late',
+		() => {
+			const failures: string[] = [];
+			for (const seed of pairSeeds) {
+				if (failures.length >= 3) {
+					break;
+				}
+				const failure = runPair(seed, 150);
+				if (failure !== null) {
+					failures.push(failure);
+				}
 			}
-		}
-		expect(failures).toEqual([]);
-	}, 120_000);
+			expect(failures).toEqual([]);
+		},
+		seedTimeout(pairSeeds, 3_000),
+	);
 });

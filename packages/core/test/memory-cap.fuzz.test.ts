@@ -8,6 +8,7 @@ import {
 	levelShift,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
+import { fuzzSeeds, seedTimeout } from '../../engine/test/scope';
 import { WindowCache } from '../src/data/window-cache';
 
 type Kind = 'ohlcv' | 'line';
@@ -725,15 +726,23 @@ function runOne(seed: number, steps: number): string | null {
  * so), no rows are asked for twice, and the engine is within its limit unless nothing more can go.
  * At the end no request or waiting operation is left, and every bar let go comes back.
  */
+// Each of seeds 5, 31 and 40 takes every path on its own (see `scope.ts` for the nightly range).
+const seeds = fuzzSeeds([5, 31, 40], 60);
+
 describe('memory limit with datafeeds against a model', () => {
-	it('never shows a wrong row, never leaks a request and stays within the limit', () => {
-		const failures: string[] = [];
-		for (let seed = 1; seed <= 14 && failures.length < 3; seed++) {
-			const failure = runOne(seed, 140);
-			if (failure !== null) failures.push(failure);
-		}
-		expect(failures).toEqual([]);
-		// Every path was taken.
-		expect(Object.entries(seen).filter(([, count]) => count === 0)).toEqual([]);
-	}, 240_000);
+	it(
+		'never shows a wrong row, never leaks a request and stays within the limit',
+		() => {
+			const failures: string[] = [];
+			for (const seed of seeds) {
+				if (failures.length >= 3) break;
+				const failure = runOne(seed, 140);
+				if (failure !== null) failures.push(failure);
+			}
+			expect(failures).toEqual([]);
+			// Every path was taken.
+			expect(Object.entries(seen).filter(([, count]) => count === 0)).toEqual([]);
+		},
+		seedTimeout(seeds, 15_000),
+	);
 });

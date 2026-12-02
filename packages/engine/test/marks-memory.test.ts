@@ -11,29 +11,14 @@ import {
 	createEngine,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
-import { drain, heat, request, trades } from './marks-helpers';
+import { drain, heat, request, scatterBetween, trades } from './marks-helpers';
 
 function outcome(): MarksOutcome {
 	return { rejected: 0 };
 }
 
 /** The points of `data` with times in `[from, to]`, as a datafeed would return them. */
-function between(data: ScatterRows, from: number, to: number): ScatterRows {
-	const keep: number[] = [];
-	for (let i = 0; i < data.count; i++) {
-		if (data.time[i]! >= from && data.time[i]! <= to) {
-			keep.push(i);
-		}
-	}
-	return {
-		kind: 'scatter',
-		count: keep.length,
-		time: Float64Array.from(keep, i => data.time[i]!),
-		price: Float64Array.from(keep, i => data.price[i]!),
-		value: data.value === null ? null : Float32Array.from(keep, i => data.value![i]!),
-		size: data.size == null ? null : Float32Array.from(keep, i => data.size![i]!),
-	};
-}
+const between = scatterBetween;
 
 function columnsBetween(data: HeatmapColumns, from: number, to: number): HeatmapColumns {
 	const keep: number[] = [];

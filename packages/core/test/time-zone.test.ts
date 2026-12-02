@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { nightly } from '../../engine/test/scope';
 import { TimeZone, localTimeZone, timeZone } from '../src/model/time-zone';
 
 const SECOND = 1000;
@@ -102,17 +103,28 @@ describe('TimeZone', () => {
 	}, 30_000);
 
 	it('finds every change to the second, and nothing between changes', () => {
-		// Daily from 2000 to 2026 in each zone: wherever Intl sees the offset change within a day, the
-		// table changes at the same second.
-		const from = Date.UTC(2000, 0, 1);
+		// Daily in each zone, from 2014 (from 2000 at night, see `scope.ts`) to 2026: wherever Intl sees
+		// the offset change within a day, the table changes at the same second. Since 2014 alone, 21 of
+		// the zones change about 400 times (Moscow 2014, Istanbul 2016, Casablanca's Ramadan, Sao Paulo
+		// 2019, Apia 2021 among them); since 2000, about 900.
+		const from = Date.UTC(nightly ? 2000 : 2014, 0, 1);
 		const to = Date.UTC(2026, 0, 1);
 		const changes: { name: string; zone: TimeZone; at: number; before: number }[] = [];
+		// Days the table and Intl disagree on, the first few named: one expect for them all.
+		const wrong: string[] = [];
+		let wrongDays = 0;
 		for (const name of ZONES) {
 			const zone = new TimeZone(name);
 			let previous = intlOffset(name, from);
 			for (let time = from + DAY; time < to; time += DAY) {
 				const offset = intlOffset(name, time);
-				expect(zone.offset(time)).toBe(offset);
+				const got = zone.offset(time);
+				if (got !== offset) {
+					wrongDays++;
+					if (wrong.length < 5) {
+						wrong.push(`${name} at ${new Date(time).toISOString()}: ${got} instead of ${offset}`);
+					}
+				}
 				if (offset !== previous) {
 					// Bisect the day with Intl alone.
 					let lo = time - DAY;
@@ -130,7 +142,8 @@ describe('TimeZone', () => {
 				previous = offset;
 			}
 		}
-		expect(changes.length).toBeGreaterThan(400);
+		expect(wrong, `${wrongDays} days`).toEqual([]);
+		expect(changes.length).toBeGreaterThan(nightly ? 800 : 300);
 		// Both sides of every change.
 		for (const { name, zone, at, before } of changes) {
 			expect(zone.offset(at), `${name} change at ${new Date(at).toISOString()}`).toBe(intlOffset(name, at));

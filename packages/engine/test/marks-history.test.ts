@@ -6,7 +6,7 @@ import {
 	type ScatterRows,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
-import { blankUpdate, drain, heat, random, rows, trades } from './marks-helpers';
+import { CellMap, blankUpdate, drain, heat, random, rows, trades } from './marks-helpers';
 
 /** Every row of a level, from its first. */
 function level(store: ScatterStore | HeatmapStore, l: number): MarksUpdate {
@@ -22,15 +22,16 @@ interface Cell {
 }
 
 /** The cells a scatter level must hold for the points of level 0, on the grid it reports. */
-function expectedCells(points: MarksUpdate, grid: MarksUpdate): Map<string, Cell> {
-	const cells = new Map<string, Cell>();
+function expectedCells(points: MarksUpdate, grid: MarksUpdate): CellMap<Cell> {
+	const cells = new CellMap<Cell>();
 	for (let i = 0; i < points.count; i++) {
-		const key = `${Math.floor(points.time[i]! / grid.timeStep)}:${Math.floor(points.price[i]! / grid.priceStep)}`;
+		const a = Math.floor(points.time[i]! / grid.timeStep);
+		const b = Math.floor(points.price[i]! / grid.priceStep);
 		const value = points.values[i]!;
 		const size = points.sizes.length > 0 ? points.sizes[i]! : Number.NaN;
-		const held = cells.get(key);
+		const held = cells.get(a, b);
 		if (held === undefined) {
-			cells.set(key, { value, count: 1, size });
+			cells.set(a, b, { value, count: 1, size });
 		} else {
 			if (value === value && !(held.value >= value)) {
 				held.value = value;
@@ -57,8 +58,9 @@ function expectScatterLevels(store: ScatterStore): void {
 			if (i > 0 && cells.time[i]! < cells.time[i - 1]!) {
 				unordered++;
 			}
-			const key = `${Math.floor(cells.time[i]! / cells.timeStep)}:${Math.floor(cells.price[i]! / cells.priceStep)}`;
-			const cell = expected.get(key);
+			const a = Math.floor(cells.time[i]! / cells.timeStep);
+			const b = Math.floor(cells.price[i]! / cells.priceStep);
+			const cell = expected.get(a, b);
 			const size = cells.sizes.length > 0 ? cells.sizes[i]! : Number.NaN;
 			if (
 				cell === undefined ||
@@ -68,7 +70,7 @@ function expectScatterLevels(store: ScatterStore): void {
 			) {
 				wrong++;
 			}
-			expected.delete(key);
+			expected.delete(a, b);
 		}
 		expect(unordered).toBe(0);
 		expect(wrong).toBe(0);

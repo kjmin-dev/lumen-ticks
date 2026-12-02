@@ -10,7 +10,8 @@ import {
 	type ScatterStore,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
-import { blankUpdate, drain, random, request } from './marks-helpers';
+import { CellMap, blankUpdate, drain, random, request, sortedRange } from './marks-helpers';
+import { fuzzSeeds, seedTimeout } from './scope';
 
 /**
  * Random histories of a scatter and a heatmap with a datafeed, under a memory limit that lets go of
@@ -43,6 +44,17 @@ interface Points {
 }
 
 function pointsOf(points: Points, from = -Infinity, to = Infinity): ScatterRows {
+	const range = sortedRange(points.time, points.time.length, from, to);
+	if (range !== null) {
+		const [lo, hi] = range;
+		return {
+			kind: 'scatter',
+			count: hi - lo,
+			time: Float64Array.from(points.time.slice(lo, hi)),
+			price: Float64Array.from(points.price.slice(lo, hi)),
+			value: Float32Array.from(points.value.slice(lo, hi)),
+		};
+	}
 	const keep: number[] = [];
 	for (let i = 0; i < points.time.length; i++) {
 		if (points.time[i]! >= from && points.time[i]! <= to) {
@@ -172,21 +184,17 @@ function expectScatter(store: ScatterStore, points: Points): void {
 	expect(wrong).toBe(0);
 	for (let l = 1; l <= store.levels; l++) {
 		const cells = readLevel(store, l);
-		// The cells in the order the points first fall in them, bucket by bucket.
-		const order: string[] = [];
-		const expected = new Map<
-			string,
-			{ value: number; count: number; t0: number; t1: number; p0: number; p1: number }
-		>();
+		// The cells the points fall in, with what each must hold.
+		const expected = new CellMap<{ value: number; count: number; t0: number; t1: number; p0: number; p1: number }>();
 		for (let i = 0; i < raw.count; i++) {
 			const t = raw.time[i]!;
 			const p = raw.price[i]!;
 			const v = raw.values[i]!;
-			const key = `${Math.floor(t / cells.timeStep)}:${Math.floor(p / cells.priceStep)}`;
-			const cell = expected.get(key);
+			const a = Math.floor(t / cells.timeStep);
+			const b = Math.floor(p / cells.priceStep);
+			const cell = expected.get(a, b);
 			if (cell === undefined) {
-				order.push(key);
-				expected.set(key, { value: v, count: 1, t0: t, t1: t, p0: p, p1: p });
+				expected.set(a, b, { value: v, count: 1, t0: t, t1: t, p0: p, p1: p });
 			} else {
 				if (v === v && !(cell.value >= v)) cell.value = v;
 				cell.count++;
@@ -196,17 +204,18 @@ function expectScatter(store: ScatterStore, points: Points): void {
 				cell.p1 = Math.max(cell.p1, p);
 			}
 		}
-		expect(cells.count).toBe(order.length);
+		expect(cells.count).toBe(expected.size);
 		// Buckets in order; within one, each cell once (a bucket a prepend merged into in place keeps
 		// its cells in their old order, not the points').
 		let bad = 0;
-		const seen = new Set<string>();
+		const seen = new CellMap<true>();
 		for (let i = 0; i < cells.count; i++) {
-			const key = `${Math.floor(cells.time[i]! / cells.timeStep)}:${Math.floor(cells.price[i]! / cells.priceStep)}`;
-			const cell = expected.get(key);
+			const a = Math.floor(cells.time[i]! / cells.timeStep);
+			const b = Math.floor(cells.price[i]! / cells.priceStep);
+			const cell = expected.get(a, b);
 			if (
 				cell === undefined ||
-				seen.has(key) ||
+				seen.has(a, b) ||
 				(i > 0 && cells.time[i]! < cells.time[i - 1]!) ||
 				!Object.is(cells.values[i], cell.value) ||
 				cells.counts[i] !== cell.count ||
@@ -217,7 +226,7 @@ function expectScatter(store: ScatterStore, points: Points): void {
 			) {
 				bad++;
 			}
-			seen.add(key);
+			seen.set(a, b, true);
 		}
 		expect(bad, `level ${l}`).toBe(0);
 	}
@@ -595,21 +604,16 @@ function runSeed<S>(harness: Harness<S>, seed: number, steps: number): ReturnTyp
 	}
 }
 
-/** The seeds to run: these, or `FUZZ_SEEDS` (`first..last`) to look further. */
-function seeds(fixed: number[]): number[] {
-	const range = /^(\d+)\.\.(\d+)$/.exec(process.env.FUZZ_SEEDS ?? '');
-	if (range === null) {
-		return fixed;
-	}
-	return Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => Number(range[1]) + i);
-}
+// Seeds that make changes wait and marks be refused (see `scope.ts` for the nightly ranges).
+const scatterSeeds = fuzzSeeds([10, 12], 30);
+const heatmapSeeds = fuzzSeeds([4, 11], 40);
 
 describe('marks waiting for a datafeed, at random', () => {
 	it(
 		'keeps a scatter exact and moving through random changes, evictions and answers',
 		() => {
 			let total = { applied: 0, refused: 0, waited: 0 };
-			const list = seeds([10, 12]);
+			const list = scatterSeeds;
 			for (const seed of list) {
 				const result = runSeed(scatter, seed, 48);
 				total = {
@@ -623,14 +627,14 @@ describe('marks waiting for a datafeed, at random', () => {
 			expect(total.waited).toBeGreaterThan(0);
 			expect(total.refused).toBeGreaterThan(0);
 		},
-		60_000 * Math.max(2, seeds([10, 12]).length),
+		seedTimeout(scatterSeeds, 30_000),
 	);
 
 	it(
 		'keeps a heatmap exact and moving through random changes, evictions and answers',
 		() => {
 			let total = { applied: 0, refused: 0, waited: 0 };
-			const list = seeds([4, 11]);
+			const list = heatmapSeeds;
 			for (const seed of list) {
 				const result = runSeed(heatmap, seed, 48);
 				total = {
@@ -643,6 +647,6 @@ describe('marks waiting for a datafeed, at random', () => {
 			expect(total.waited).toBeGreaterThan(0);
 			expect(total.refused).toBeGreaterThan(0);
 		},
-		60_000 * Math.max(2, seeds([4, 11]).length),
+		seedTimeout(heatmapSeeds, 30_000),
 	);
 });
