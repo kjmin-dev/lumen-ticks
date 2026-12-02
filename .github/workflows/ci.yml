@@ -1,9 +1,12 @@
 name: CI
 
+# Pull requests only. Main takes nothing but squashed pull requests that are up to date with it
+# (branch protection, administrators included), so the tree a pull request was checked at is the
+# tree main gets: a run on the push would check it again. Run it by hand with workflow_dispatch.
+# The nightly workflow covers what pull requests leave out (see nightly.yml).
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # The workflow only reads the repository, so its token can do nothing else.
 permissions:
@@ -14,24 +17,90 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+      marks: ${{ steps.paths.outputs.marks }}
+      docs: ${{ steps.paths.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge commit and its first parent, the base it is checked against.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: paths
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            printf 'code=true\nmarks=true\ndocs=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          cat "$RUNNER_TEMP/changed"
+          # Whether any changed file matches the extended regular expression $1 (with -v: any that does not).
+          any() { if grep -qE "$@" "$RUNNER_TEMP/changed"; then echo true; else echo false; fi; }
+          build='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.github/workflows/ci\.yml)$'
+          {
+            # Code: anything but prose, the documentation site (its own job) and Dependabot's settings.
+            echo "code=$(any -v '^(docs/|apps/docs/|\.changeset/|[^/]+\.md$|\.github/dependabot\.yml$)')"
+            # What the mark renderers draw with, and the page that compares them.
+            echo "marks=$(any "^(packages/core/|packages/engine/|benchmarks/)|$build")"
+            # What the documentation site is built from (as in docs.yml).
+            echo "docs=$(any "^(apps/docs/|docs/guide/|docs/releasing\.md$|packages/|tools/deploy/)|$build")"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  unit:
+    name: Lint and unit tests
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Formatting and lint cover every file, prose and the documentation site included.
       - run: pnpm format:check
       - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm --filter @lumen-ticks/benchmarks exec playwright install --with-deps chromium
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm typecheck
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm test
+
+  browser:
+    name: Browser checks and packages
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The browser comes from the cache when Playwright's version is the same. The runner image
+      # already holds the system libraries Chromium needs, so none are installed.
+      - id: playwright
+        run: echo "version=$(pnpm --filter @lumen-ticks/benchmarks exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - run: pnpm --filter @lumen-ticks/benchmarks exec playwright install chromium
       - name: Check keyboard navigation and the accessibility tree
         run: node benchmarks/runner/accessibility.mjs
       - name: Compare mark renderers and exercise GPU fallback
+        if: needs.changes.outputs.marks == 'true'
         run: node benchmarks/runner/mark-charts.mjs --software-gl --mode webgl2,pending,canvas-only --dpr 1
       - run: pnpm build
       # What npm would receive: licenses, READMEs, exports, source maps, no workspace: ranges.
@@ -39,9 +108,13 @@ jobs:
 
   docs:
     name: Documentation site
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -53,3 +126,20 @@ jobs:
         env:
           DOCS_SITE: https://lumen-ticks.studiocyf.app
       - run: pnpm docs:test
+
+  # The check branch protection requires: every job above passed or had nothing to check.
+  verify:
+    needs: [changes, unit, browser, docs]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
