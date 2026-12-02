@@ -9,6 +9,7 @@ import {
 	createChart,
 } from '@lumen-ticks/core';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { nightly } from '../../engine/test/scope';
 
 // A cursor frame clears and draws again only where the crosshair and the highlights of drawings
 // were and are (`OverlayRenderer`). The layer must end up as a full redraw leaves it. No canvas
@@ -560,28 +561,34 @@ describe.each([1, 1.5, 2])('a cursor frame of the overlay at pixel ratio %s', { 
 		}
 	}
 
-	it.each([
-		['default crosshair', {}],
-		[
-			'magnet, dotted and solid lines, large text',
-			{
-				crosshair: {
-					mode: 'magnet',
-					vertLine: { style: 'dotted', width: 2 },
-					horzLine: { style: 'solid', width: 3 },
-				},
-				layout: { fontSize: 28 },
-			},
-		],
-		[
-			'no labels, nearest mode',
-			{ crosshair: { mode: 'nearest', vertLine: { labelVisible: false }, horzLine: { labelVisible: false } } },
-		],
-		[
-			'time axis hidden, vertical line hidden',
-			{ timeScale: { visible: false }, crosshair: { vertLine: { visible: false } } },
-		],
-	] as [string, DeepPartial<ChartOptions>][])('%s', async (_name, options) => {
+	// Every crosshair at the fractional ratio, where rounding is hardest, and the default one at the
+	// others; every one at every ratio at night (see `scope.ts`).
+	it.each(
+		(
+			[
+				['default crosshair', {}],
+				[
+					'magnet, dotted and solid lines, large text',
+					{
+						crosshair: {
+							mode: 'magnet',
+							vertLine: { style: 'dotted', width: 2 },
+							horzLine: { style: 'solid', width: 3 },
+						},
+						layout: { fontSize: 28 },
+					},
+				],
+				[
+					'no labels, nearest mode',
+					{ crosshair: { mode: 'nearest', vertLine: { labelVisible: false }, horzLine: { labelVisible: false } } },
+				],
+				[
+					'time axis hidden, vertical line hidden',
+					{ timeScale: { visible: false }, crosshair: { vertLine: { visible: false } } },
+				],
+			] as [string, DeepPartial<ChartOptions>][]
+		).filter(([name]) => nightly || ratio === 1.5 || name === 'default crosshair'),
+	)('%s', async (_name, options) => {
 		h = await setup(
 			{ priceScales: { left: { visible: true, position: 'left' } }, ...options } as DeepPartial<ChartOptions>,
 			ratio,

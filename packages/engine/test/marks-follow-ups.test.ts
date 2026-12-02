@@ -12,7 +12,7 @@ import {
 	createEngine,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
-import { blankUpdate, drain, heat, random, request, rows, trades } from './marks-helpers';
+import { CellMap, blankUpdate, drain, heat, random, request, rows, scatterBetween, trades } from './marks-helpers';
 
 function outcome(): MarksOutcome {
 	return { rejected: 0 };
@@ -24,22 +24,7 @@ function readLevel(store: ScatterStore | HeatmapStore, l: number): MarksUpdate {
 	return update;
 }
 
-function betweenScatter(data: ScatterRows, from: number, to: number): ScatterRows {
-	const keep: number[] = [];
-	for (let i = 0; i < data.count; i++) {
-		if (data.time[i]! >= from && data.time[i]! <= to) {
-			keep.push(i);
-		}
-	}
-	return {
-		kind: 'scatter',
-		count: keep.length,
-		time: Float64Array.from(keep, i => data.time[i]!),
-		price: Float64Array.from(keep, i => data.price[i]!),
-		value: data.value === null ? null : Float32Array.from(keep, i => data.value![i]!),
-		size: data.size == null ? null : Float32Array.from(keep, i => data.size![i]!),
-	};
-}
+const betweenScatter = scatterBetween;
 
 function betweenHeat(data: HeatmapColumns, from: number, to: number): HeatmapColumns {
 	const keep: number[] = [];
@@ -76,16 +61,17 @@ function expectExactScatterLevels(store: ScatterStore): void {
 	for (let l = 1; l <= store.levels; l++) {
 		const cells = readLevel(store, l);
 		expect(cells.bounds.length).toBe(cells.count * 4);
-		const expected = new Map<string, ExpectedCell>();
+		const expected = new CellMap<ExpectedCell>();
 		for (let i = 0; i < points.count; i++) {
 			const t = points.time[i]!;
 			const p = points.price[i]!;
 			const v = points.values[i]!;
 			const s = points.sizes.length > 0 ? points.sizes[i]! : Number.NaN;
-			const key = `${Math.floor(t / cells.timeStep)}:${Math.floor(p / cells.priceStep)}`;
-			const held = expected.get(key);
+			const a = Math.floor(t / cells.timeStep);
+			const c = Math.floor(p / cells.priceStep);
+			const held = expected.get(a, c);
 			if (held === undefined) {
-				expected.set(key, { value: v, count: 1, size: s, tMin: t, tMax: t, pMin: p, pMax: p });
+				expected.set(a, c, { value: v, count: 1, size: s, tMin: t, tMax: t, pMin: p, pMax: p });
 			} else {
 				if (v === v && !(held.value >= v)) held.value = v;
 				if (s === s && !(held.size >= s)) held.size = s;
@@ -99,8 +85,9 @@ function expectExactScatterLevels(store: ScatterStore): void {
 		expect(cells.count).toBe(expected.size);
 		let wrong = 0;
 		for (let i = 0; i < cells.count; i++) {
-			const key = `${Math.floor(cells.time[i]! / cells.timeStep)}:${Math.floor(cells.price[i]! / cells.priceStep)}`;
-			const cell = expected.get(key);
+			const a = Math.floor(cells.time[i]! / cells.timeStep);
+			const c = Math.floor(cells.price[i]! / cells.priceStep);
+			const cell = expected.get(a, c);
 			const size = cells.sizes.length > 0 ? cells.sizes[i]! : Number.NaN;
 			const b = i * 4;
 			if (
@@ -115,7 +102,7 @@ function expectExactScatterLevels(store: ScatterStore): void {
 			) {
 				wrong++;
 			}
-			expected.delete(key);
+			expected.delete(a, c);
 		}
 		expect(wrong).toBe(0);
 		expect(expected.size).toBe(0);

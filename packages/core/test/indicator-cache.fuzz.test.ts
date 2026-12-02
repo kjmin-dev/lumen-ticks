@@ -18,6 +18,7 @@ import {
 	wma,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
+import { fuzzSeeds, seedTimeout } from '../../engine/test/scope';
 import { WindowCache } from '../src/data/window-cache';
 
 function rng(seed: number) {
@@ -317,15 +318,24 @@ function runOne(seed: number, steps: number): string | null {
 	return model.ids.length > 0 && compared === 0 ? `seed ${seed}: nothing compared` : null;
 }
 
+const seeds = fuzzSeeds(
+	Array.from({ length: 12 }, (_, i) => i + 1),
+	48,
+);
+
 describe('engine and window cache with indicators', () => {
-	it('hold exactly the values of a full computation after any mix of ticks, prepends and changes', () => {
-		const failures: string[] = [];
-		for (let seed = 1; seed <= 12; seed++) {
-			const problem = runOne(seed, 120);
-			if (problem !== null) {
-				failures.push(problem);
+	it(
+		'hold exactly the values of a full computation after any mix of ticks, prepends and changes',
+		() => {
+			const failures: string[] = [];
+			for (const seed of seeds) {
+				const problem = runOne(seed, 120);
+				if (problem !== null) {
+					failures.push(problem);
+				}
 			}
-		}
-		expect(failures).toEqual([]);
-	});
+			expect(failures).toEqual([]);
+		},
+		seedTimeout(seeds, 1_000, 5_000),
+	);
 });

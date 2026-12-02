@@ -13,7 +13,7 @@ import {
 	createEngine,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
-import { blankUpdate, drain, heat, request, trades } from './marks-helpers';
+import { CellMap, blankUpdate, drain, heat, request, sortedRange, trades } from './marks-helpers';
 
 /**
  * Removals and corrections that wait for marks let go under the memory limit, answered by a datafeed
@@ -42,22 +42,54 @@ function points(data: ScatterRows, keep: (t: number) => boolean): ScatterRows {
 	};
 }
 
-const between = (data: ScatterRows, from: number, to: number): ScatterRows => points(data, t => t >= from && t <= to);
-const without = (data: ScatterRows, from: number, to: number): ScatterRows =>
-	points(data, t => !(t >= from && t <= to));
+/** The rows `[lo, hi)` of `data`. */
+function rowsOf(data: ScatterRows, lo: number, hi: number): ScatterRows {
+	return {
+		kind: 'scatter',
+		count: hi - lo,
+		time: data.time.slice(lo, hi),
+		price: data.price.slice(lo, hi),
+		value: data.value === null ? null : data.value!.slice(lo, hi),
+	};
+}
 
-function join<T extends Float64Array | Float32Array>(a: T, b: T, c: T): T {
-	const out = new (a.constructor as new (n: number) => T)(a.length + b.length + c.length);
-	out.set(a);
-	out.set(b, a.length);
-	out.set(c, a.length + b.length);
+// The points in `[from, to]` and the others: the rows of one range when the times are in order.
+function between(data: ScatterRows, from: number, to: number): ScatterRows {
+	const range = sortedRange(data.time, data.count, from, to);
+	return range === null ? points(data, t => t >= from && t <= to) : rowsOf(data, range[0], range[1]);
+}
+
+function without(data: ScatterRows, from: number, to: number): ScatterRows {
+	const range = sortedRange(data.time, data.count, from, to);
+	if (range === null) {
+		return points(data, t => !(t >= from && t <= to));
+	}
+	const before = rowsOf(data, 0, range[0]);
+	const after = rowsOf(data, range[1], data.count);
+	return {
+		kind: 'scatter',
+		count: before.count + after.count,
+		time: join(before.time, after.time),
+		price: join(before.price, after.price),
+		value: data.value === null ? null : join(before.value!, after.value!),
+	};
+}
+
+function join<T extends Float64Array | Float32Array>(...parts: T[]): T {
+	const out = new (parts[0]!.constructor as new (n: number) => T)(parts.reduce((n, part) => n + part.length, 0));
+	let at = 0;
+	for (const part of parts) {
+		out.set(part, at);
+		at += part.length;
+	}
 	return out;
 }
 
 /** `data` with the points of `[from, to]` replaced by `put` (in time order, inside the range). */
 function replaced(data: ScatterRows, from: number, to: number, put: ScatterRows): ScatterRows {
-	const before = points(data, t => t < from);
-	const after = points(data, t => t > to);
+	const range = sortedRange(data.time, data.count, from, to);
+	const before = range === null ? points(data, t => t < from) : rowsOf(data, 0, range[0]);
+	const after = range === null ? points(data, t => t > to) : rowsOf(data, range[1], data.count);
 	return {
 		kind: 'scatter',
 		count: before.count + put.count + after.count,
@@ -185,12 +217,13 @@ function expectScatter(engine: MarksEngine, expected: ScatterRows): void {
 	expect(wrong).toBe(0);
 	for (let l = 1; l <= store.levels; l++) {
 		const cells = level(store, l);
-		const want = new Map<string, { value: number; count: number }>();
+		const want = new CellMap<{ value: number; count: number }>();
 		for (let i = 0; i < raw.count; i++) {
-			const key = `${Math.floor(raw.time[i]! / cells.timeStep)}:${Math.floor(raw.price[i]! / cells.priceStep)}`;
-			const cell = want.get(key);
+			const a = Math.floor(raw.time[i]! / cells.timeStep);
+			const b = Math.floor(raw.price[i]! / cells.priceStep);
+			const cell = want.get(a, b);
 			if (cell === undefined) {
-				want.set(key, { value: raw.values[i]!, count: 1 });
+				want.set(a, b, { value: raw.values[i]!, count: 1 });
 			} else {
 				cell.value = Math.max(cell.value, raw.values[i]!);
 				cell.count++;
@@ -199,8 +232,9 @@ function expectScatter(engine: MarksEngine, expected: ScatterRows): void {
 		expect(cells.count).toBe(want.size);
 		let bad = 0;
 		for (let i = 0; i < cells.count; i++) {
-			const key = `${Math.floor(cells.time[i]! / cells.timeStep)}:${Math.floor(cells.price[i]! / cells.priceStep)}`;
-			const cell = want.get(key);
+			const a = Math.floor(cells.time[i]! / cells.timeStep);
+			const b = Math.floor(cells.price[i]! / cells.priceStep);
+			const cell = want.get(a, b);
 			if (
 				cell === undefined ||
 				cell.value !== cells.values[i] ||
@@ -209,7 +243,7 @@ function expectScatter(engine: MarksEngine, expected: ScatterRows): void {
 			) {
 				bad++;
 			}
-			want.delete(key);
+			want.delete(a, b);
 		}
 		expect(bad, `level ${l}`).toBe(0);
 	}
