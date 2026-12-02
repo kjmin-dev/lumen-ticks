@@ -9,6 +9,8 @@ on:
     # 04:00 in Seoul.
     - cron: '0 19 * * *'
   workflow_dispatch:
+  # Temporary: checks this workflow on its own pull request; removed before merging.
+  pull_request:
 
 permissions:
   contents: read
