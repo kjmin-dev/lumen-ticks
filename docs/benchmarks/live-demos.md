@@ -89,7 +89,7 @@ tick every 180 ms, differs now and then, and does so between two runs of one bui
 - **Moving the drawn picture during a pan** instead of drawing it again was [rejected
   earlier](../design/stage-5.md) for reasons that still hold.
 - **One script for all demos** (148 KB compressed): splitting it by demo would load less per page. It
-  does not affect rendering.
+  does not affect rendering. (Done since, and measured: [until a demo shows its chart](demo-start.md).)
 
 Raw runs: [before](live-demos-before.json), [after](live-demos-after.json),
 [after, round 2](live-demos-after-2.json), [before, round 2](live-demos-before-2.json).

@@ -30,7 +30,7 @@ The build also produces:
 
 - `/llms.txt`, `/llms-full.txt`, and `/llms-small.txt` via `starlight-llms-txt`
 - A plain-Markdown copy of every English page with `.md` replacing the trailing slash (for example, `/guides/indicators.md` and `/reference/palettes-and-themes.md`)
-- Preloaded inline `srcdoc` frames (`apps/docs/scripts/demo-frames.ts`) for every live chart demo so frames start loading alongside the host page instead of waiting on an extra round trip
+- Preloaded inline `srcdoc` frames (`apps/docs/scripts/demo-frames.ts`) for every live chart demo, whose files the host page asks for in its first line, so charts load alongside the page instead of waiting for its stylesheets and further round trips
 
 ## Deploy to Cloudflare Workers
 

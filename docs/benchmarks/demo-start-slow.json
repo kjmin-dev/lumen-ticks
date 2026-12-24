@@ -1,0 +1,9 @@
+{
+	"environment": {"browser":"Chromium 159.0.8154.112","platform":"linux","rtt":150,"mbps":1.6,"cpu":4,"runs":5},
+	"results": [
+		{"path":"/","build":1,"twice":0,"bytes":186061,"page":448,"frame":548,"scripts":1412,"chart":1716,"charts":[1809,1775,1703,1699,1716]},
+		{"path":"/","build":2,"twice":0,"bytes":182586,"page":448,"frame":544,"scripts":1233,"chart":1579,"charts":[1579,1586,1575,1604,1570]},
+		{"path":"/guides/time-zones/","build":1,"twice":0,"bytes":186061,"page":460,"frame":650,"scripts":1515,"chart":1846,"charts":[1846,1827,1923,1851,1792]},
+		{"path":"/guides/time-zones/","build":2,"twice":0,"bytes":182194,"page":456,"frame":627,"scripts":1258,"chart":1609,"charts":[1609,1642,1605,1615,1594]}
+	]
+}

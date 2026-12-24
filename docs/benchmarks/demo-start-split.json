@@ -1,0 +1,11 @@
+{
+	"environment": {"browser":"Chromium 159.0.8154.112","platform":"linux","rtt":60,"mbps":20,"cpu":1,"runs":7,"even":false},
+	"results": [
+		{"path":"/","build":1,"twice":0,"bytes":186061,"page":172,"frame":184,"scripts":304,"chart":400,"charts":[459,389,390,390,410,414,400]},
+		{"path":"/","build":2,"twice":0,"bytes":182586,"page":164,"frame":180,"scripts":303,"chart":397,"charts":[411,416,397,384,395,394,401]},
+		{"path":"/","build":3,"twice":0,"bytes":182586,"page":176,"frame":181,"scripts":203,"chart":304,"charts":[322,334,299,305,296,304,291]},
+		{"path":"/guides/drawings/","build":1,"twice":0,"bytes":186061,"page":180,"frame":211,"scripts":331,"chart":410,"charts":[405,381,410,415,421,413,380]},
+		{"path":"/guides/drawings/","build":2,"twice":0,"bytes":182520,"page":180,"frame":183,"scripts":302,"chart":385,"charts":[420,381,380,417,385,428,381]},
+		{"path":"/guides/drawings/","build":3,"twice":0,"bytes":182520,"page":176,"frame":215,"scripts":224,"chart":336,"charts":[341,309,336,340,332,358,313]}
+	]
+}
