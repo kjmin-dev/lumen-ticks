@@ -47,8 +47,8 @@ const name = Astro.params.name as DemoName;
 			const root = document.getElementById('demo-root');
 			const name = root?.dataset.demoName as DemoName | undefined;
 			if (root !== null && name !== undefined) {
-				const unmount = mountDemo(root, name);
-				window.addEventListener('pagehide', unmount, { once: true });
+				const mounted = mountDemo(root, name);
+				window.addEventListener('pagehide', () => void mounted.then(unmount => unmount()), { once: true });
 			}
 		</script>
 	</body>

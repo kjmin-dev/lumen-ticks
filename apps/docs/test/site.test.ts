@@ -29,6 +29,21 @@ async function walkHtml(dir: string, prefix = ''): Promise<string[]> {
 	return nested.flat();
 }
 
+/** The addresses a script of `demo-frames.ts` fetches. */
+function fetched(html: string): string[] {
+	return [...html.matchAll(/<script>for \(const url of (\[[^\]]*\])\) fetch/g)].flatMap(
+		match => JSON.parse(match[1]!) as string[],
+	);
+}
+
+/** What a demo page asks for before its script runs. The prefetch script is on every page. */
+function demoFiles(html: string): { modules: string[]; workers: string[] } {
+	const modules = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"|<script type="module" src="([^"]+)"/g)]
+		.map(match => match[1] ?? match[2]!)
+		.filter(url => !url.startsWith('/_astro/page.'));
+	return { modules, workers: fetched(html) };
+}
+
 describe('docs build output', () => {
 	test('every guide in docs/guide/ is built as both HTML and plain Markdown', async () => {
 		const guides = (await readdir(join(repoRoot, 'docs/guide')))
@@ -194,19 +209,28 @@ describe('docs build output', () => {
 		);
 	});
 
-	test('every demo page is built and every embedded frame is inlined as srcdoc with modulepreload', async () => {
+	test('every demo page asks for its files at once, and for the code of no other demo', async () => {
 		await Promise.all(
 			DEMO_NAMES.map(async name => {
 				const demoHtml = join(dist, 'demo', name, 'index.html');
 				assert.ok(existsSync(demoHtml), `missing built demo page /demo/${name}/index.html`);
 				const content = await readFile(demoHtml, 'utf8');
 				assert.ok(content.includes('<meta name="robots" content="noindex"'), `/demo/${name}/ must be noindex`);
-				const worker = /<script>fetch\('([^']+)'\)/.exec(content)?.[1];
-				assert.ok(worker !== undefined, `/demo/${name}/ must ask for the worker early`);
-				assert.ok(existsSync(join(dist, worker)), `/demo/${name}/ asks for ${worker}, which does not exist`);
+				const { modules, workers } = demoFiles(content);
+				assert.equal(workers.length, 1, `/demo/${name}/ must ask for the worker early`);
+				for (const url of [...modules, ...workers]) {
+					assert.ok(existsSync(join(dist, url)), `/demo/${name}/ asks for ${url}, which does not exist`);
+				}
+				assert.deepEqual(
+					DEMO_NAMES.filter(demo => modules.some(url => url.startsWith(`/_astro/${demo}.`))),
+					[name],
+					`/demo/${name}/ must preload its own module and no other demo's`,
+				);
 			}),
 		);
+	});
 
+	test('every embedded frame is inlined as srcdoc, and its page asks for its files first', async () => {
 		const htmlFiles = (await walkHtml(dist)).filter(file => !file.startsWith('demo/'));
 		const counts = await Promise.all(
 			htmlFiles.map(async file => {
@@ -221,6 +245,14 @@ describe('docs build output', () => {
 					dataDemos.length,
 					`${file} has ${dataDemos.length} demo frames but ${srcdocs.length} inlined srcdoc attributes`,
 				);
+				const early = fetched(/<meta charset="[^"]*"\s*\/?>(<script>for.*?<\/script>)/.exec(html)?.[1] ?? '');
+				const demos = await Promise.all(
+					dataDemos.map(attribute => readFile(join(dist, 'demo', attribute.slice(11, -1), 'index.html'), 'utf8')),
+				);
+				for (const { modules, workers } of demos.map(demoFiles)) {
+					const missing = modules.concat(workers).filter(url => !early.includes(url));
+					assert.deepEqual(missing, [], `${file} must ask for its demo's files right after its <meta charset>`);
+				}
 				return dataDemos.length;
 			}),
 		);
