@@ -2,6 +2,12 @@
 const MIN_BAR_SPACING = 0.5;
 /** Bars that always stay in view when scrolling past either end of the data. */
 const MIN_VISIBLE_BARS = 2;
+/**
+ * Smallest change of a visible range that counts, in bars. A range that one chart reports and
+ * another shows comes back with rounding errors; without a floor, two charts that sync their ranges
+ * could echo them to each other in every frame.
+ */
+export const RANGE_EPSILON = 1e-6;
 
 /**
  * Ordinal time scale: bars are placed by index, not by time, so gaps in time take no space.
@@ -49,6 +55,11 @@ export class TimeScale {
 	/** Logical position at the right edge of the pane. */
 	public get to(): number {
 		return this.end - 1 + this.rightOffset + 0.5;
+	}
+
+	/** Whether `[from, to]` is the range in view, but for rounding. */
+	public shows(from: number, to: number): boolean {
+		return Math.abs(from - this.from) <= RANGE_EPSILON && Math.abs(to - this.to) <= RANGE_EPSILON;
 	}
 
 	public setWidth(width: number): void {

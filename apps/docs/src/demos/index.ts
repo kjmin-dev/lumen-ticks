@@ -43,6 +43,42 @@ function el<K extends keyof HTMLElementTagNameMap>(
 	return node;
 }
 
+/**
+ * The line of text at the end of a toolbar. `show` takes labels and values in turn and sets the
+ * values in bold.
+ *
+ * It follows the pointer, in every frame, so an update has to be cheap: the text nodes stay and only
+ * those whose text differs change, where markup would be parsed into new elements each time. Its
+ * width is set once, from the longest text it shows (`chars`): sized by its text, the toolbar would
+ * wrap to another row and back as the pointer moves, and resize the chart below it.
+ */
+function createReadout(text: string, chars = text.length) {
+	const element = el('span', { class: 'demo-readout' });
+	element.style.flexBasis = `${chars}ch`;
+	const nodes: Text[] = [];
+	const show = (...parts: string[]) => {
+		while (nodes.length < parts.length) {
+			const node = document.createTextNode('');
+			if (nodes.length % 2 === 0) {
+				element.append(node);
+			} else {
+				const value = el('strong');
+				value.append(node);
+				element.append(value);
+			}
+			nodes.push(node);
+		}
+		nodes.forEach((node, i) => {
+			const next = parts[i] ?? '';
+			if (node.data !== next) {
+				node.data = next;
+			}
+		});
+	};
+	show(text);
+	return { element, show };
+}
+
 function buildShell(ctx: DemoContext, options: { toolbar?: boolean; split?: boolean } = {}) {
 	const shell = el('div', { class: 'demo-shell' });
 	const toolbar = options.toolbar === false ? null : el('div', { class: 'demo-toolbar' });
@@ -155,10 +191,13 @@ function mountHero(ctx: DemoContext): void {
 		chart.timeScale().setVisibleLogicalRange({ from: count - 130, to: count + 4 }),
 	);
 
-	const readout = el('span', { class: 'demo-readout' });
+	const readout = createReadout('', 'O 100.00 H 100.00 L 100.00 C 100.00'.length);
 	const renderReadout = (o: number, h: number, l: number, c: number) => {
-		const cls = c >= o ? 'up' : 'down';
-		readout.innerHTML = `O <strong>${formatPrice(o)}</strong> H <strong>${formatPrice(h)}</strong> L <strong>${formatPrice(l)}</strong> C <strong class="${cls}">${formatPrice(c)}</strong>`;
+		readout.show('O ', formatPrice(o), ' H ', formatPrice(h), ' L ', formatPrice(l), ' C ', formatPrice(c));
+		const trend = c >= o ? 'up' : 'down';
+		if (readout.element.dataset.trend !== trend) {
+			readout.element.dataset.trend = trend;
+		}
 	};
 	renderReadout(barOpen, barHigh, barLow, price);
 
@@ -171,7 +210,7 @@ function mountHero(ctx: DemoContext): void {
 		}
 	});
 
-	toolbar?.append(status, liveBtn, indBtn, fitBtn, recentBtn, readout);
+	toolbar?.append(status, liveBtn, indBtn, fitBtn, recentBtn, readout.element);
 
 	const timer = window.setInterval(() => {
 		if (!live) {
@@ -286,16 +325,16 @@ function mountIndicators(ctx: DemoContext): void {
 		}
 	});
 
-	const readout = el('span', { class: 'demo-readout' }, 'Hover to inspect indicator outputs');
+	const readout = createReadout('Hover to inspect indicator outputs');
 	chart.subscribe('crosshairMove', event => {
 		const r = event.values.get('rsi.value');
 		const e = event.values.get('ema.value');
 		if (r !== undefined && 'value' in r && e !== undefined && 'value' in e) {
-			readout.innerHTML = `EMA <strong>${formatPrice(e.value)}</strong> · RSI <strong>${r.value.toFixed(1)}</strong>`;
+			readout.show('EMA ', formatPrice(e.value), ' · RSI ', r.value.toFixed(1));
 		}
 	});
 
-	toolbar?.append(periodGroup, paneBtn, bbBtn, readout);
+	toolbar?.append(periodGroup, paneBtn, bbBtn, readout.element);
 }
 
 // ---------------------------------------------------------------- price-axes
@@ -368,8 +407,8 @@ function mountPriceAxes(ctx: DemoContext): void {
 		chart.priceScale().applyOptions({ invertScale: inverted });
 	});
 
-	const hint = el('span', { class: 'demo-readout' }, 'Drag either price axis to scale · Double-click to reset');
-	toolbar?.append(modeGroup, invertBtn, hint);
+	const hint = createReadout('Drag either price axis to scale · Double-click to reset');
+	toolbar?.append(modeGroup, invertBtn, hint.element);
 }
 
 // ---------------------------------------------------------------- drawings
@@ -486,17 +525,18 @@ function mountDrawings(ctx: DemoContext): void {
 		syncToolButtons();
 	});
 
-	const readout = el('span', { class: 'demo-readout' }, 'Click a tool to draw · Drag handles to edit · Del removes');
+	const readout = createReadout('Click a tool to draw · Drag handles to edit · Del removes');
 	drawings.subscribe('created', drawing => {
 		syncToolButtons();
-		readout.textContent = `Created ${drawing.type} (${drawings.list().length} total)`;
+		readout.show(`Created ${drawing.type} (${drawings.list().length} total)`);
 	});
 	drawings.subscribe('selected', drawing => {
-		readout.textContent =
-			drawing === null ? 'Click a tool to draw · Drag handles to edit' : `Selected ${drawing.type} (Del to remove)`;
+		readout.show(
+			drawing === null ? 'Click a tool to draw · Drag handles to edit' : `Selected ${drawing.type} (Del to remove)`,
+		);
 	});
 
-	toolbar?.append(group, resetBtn, clearBtn, readout);
+	toolbar?.append(group, resetBtn, clearBtn, readout.element);
 }
 
 // ---------------------------------------------------------------- heatmap-scatter
@@ -572,10 +612,10 @@ function mountHeatmapScatter(ctx: DemoContext): void {
 		});
 	});
 
-	const readout = el('span', { class: 'demo-readout' }, 'Initializing renderer...');
+	const readout = createReadout('Initializing renderer...', 'Active: canvas2d · Hover for book & trade readout'.length);
 	const updateRendererReadout = () => {
 		const status = heat.renderer();
-		readout.innerHTML = `Active: <strong>${status.effective}</strong> · Hover for book & trade readout`;
+		readout.show('Active: ', status.effective, ' · Hover for book & trade readout');
 	};
 	rendererSelect.addEventListener('change', () => {
 		chart.applyOptions({ markRenderer: rendererSelect.value as MarkRenderer });
@@ -594,18 +634,20 @@ function mountHeatmapScatter(ctx: DemoContext): void {
 		const hit = scatter.pointAt(event.point.x, event.point.y);
 		const parts: string[] = [];
 		if (depth !== null) {
-			parts.push(`Book <strong>${depth.toFixed(0)}</strong>`);
+			parts.push('Book ', depth.toFixed(0));
 		}
 		if (hit !== null) {
-			const val = hit.value === null ? '' : ` size ${hit.value.toFixed(0)}`;
-			parts.push(`Trade <strong>${formatPrice(hit.price)}</strong>${val}`);
+			parts.push(parts.length > 0 ? ' · Trade ' : 'Trade ', formatPrice(hit.price));
+			if (hit.value !== null) {
+				parts.push(` size ${hit.value.toFixed(0)}`);
+			}
 		}
 		if (parts.length > 0) {
-			readout.innerHTML = parts.join(' · ');
+			readout.show(...parts);
 		}
 	});
 
-	toolbar?.append(rendererGroup, paletteGroup, densityBtn, readout);
+	toolbar?.append(rendererGroup, paletteGroup, densityBtn, readout.element);
 }
 
 // ---------------------------------------------------------------- time-zones
@@ -660,19 +702,20 @@ function mountTimeZones(ctx: DemoContext): void {
 		tzGroup.append(btn);
 	}
 
-	const readout = el('span', { class: 'demo-readout' }, 'Shaded pre/post market · Dashed trading-day breaks');
+	const readout = createReadout('Shaded pre/post market · Dashed trading-day breaks');
 	chart.subscribe('crosshairMove', event => {
 		if (event.time === null) {
 			return;
 		}
 		const session = chart.timeScale().sessionAt(event.time);
-		readout.innerHTML =
-			session === null
-				? formatUtcTime(event.time)
-				: `Session: <strong>${session.kind}</strong> · Trading day <strong>${session.tradingDay}</strong>`;
+		if (session === null) {
+			readout.show(formatUtcTime(event.time));
+		} else {
+			readout.show('Session: ', session.kind, ' · Trading day ', session.tradingDay);
+		}
 	});
 
-	toolbar?.append(tzGroup, readout);
+	toolbar?.append(tzGroup, readout.element);
 }
 
 // ---------------------------------------------------------------- events
@@ -709,8 +752,8 @@ function mountEvents(ctx: DemoContext): void {
 	priceChart.timeScale().setVisibleLogicalRange(initial);
 	volumeChart.timeScale().setVisibleLogicalRange(initial);
 
-	const readout = el('span', { class: 'demo-readout' }, 'Move pointer or pan/zoom either chart to sync both');
-	toolbar?.append(el('span', { class: 'demo-label' }, 'Synced charts'), readout);
+	const readout = createReadout('Move pointer or pan/zoom either chart to sync both');
+	toolbar?.append(el('span', { class: 'demo-label' }, 'Synced charts'), readout.element);
 
 	const charts = [priceChart, volumeChart];
 	for (const chart of charts) {
@@ -729,13 +772,14 @@ function mountEvents(ctx: DemoContext): void {
 			if (event.time !== null) {
 				const bar = event.values.get('Price');
 				const v = event.values.get('Volume');
-				const suffix =
-					bar !== undefined && 'close' in bar
-						? ` · Close <strong>${formatPrice(bar.close)}</strong>`
-						: v !== undefined && 'value' in v
-							? ` · Vol <strong>${Math.round(v.value)}</strong>`
-							: '';
-				readout.innerHTML = `${formatUtcTime(event.time)} UTC${suffix}`;
+				const time = `${formatUtcTime(event.time)} UTC`;
+				if (bar !== undefined && 'close' in bar) {
+					readout.show(`${time} · Close `, formatPrice(bar.close));
+				} else if (v !== undefined && 'value' in v) {
+					readout.show(`${time} · Vol `, String(Math.round(v.value)));
+				} else {
+					readout.show(time);
+				}
 			}
 		});
 		chart.timeScale().subscribe('visibleLogicalRangeChange', range => {
@@ -895,11 +939,15 @@ function mountPrimitives(ctx: DemoContext): void {
 				draw({ context, pixelRatio }, items) {
 					context.fillStyle = '#f5b83d';
 					const r = 2.4 * pixelRatio;
+					// One path for all dots, filled once: a fill per dot is a draw call per dot.
+					context.beginPath();
 					for (let i = 0; i < items.count; i++) {
-						context.beginPath();
-						context.arc(items.x[i]!, items.yClose[i]!, r, 0, Math.PI * 2);
-						context.fill();
+						const x = items.x[i]!;
+						const y = items.yClose[i]!;
+						context.moveTo(x + r, y);
+						context.arc(x, y, r, 0, Math.PI * 2);
 					}
+					context.fill();
 				},
 			});
 		} else {

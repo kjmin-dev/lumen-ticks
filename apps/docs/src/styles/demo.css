@@ -122,8 +122,15 @@ body {
 	cursor: pointer;
 }
 
+/* Follows the pointer: contained at a fixed height, so a new text lays out nothing else. Each
+   readout sets its flex basis (see `createReadout`). */
 .demo-readout {
-	margin-inline-start: auto;
+	flex: 1 1 0;
+	min-width: 0;
+	height: 16px;
+	line-height: 16px;
+	contain: strict;
+	text-align: end;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
@@ -138,11 +145,11 @@ body {
 	font-weight: 600;
 }
 
-.demo-readout .up {
+.demo-readout[data-trend='up'] strong:last-child {
 	color: var(--demo-up);
 }
 
-.demo-readout .down {
+.demo-readout[data-trend='down'] strong:last-child {
 	color: var(--demo-down);
 }
 

@@ -4,7 +4,7 @@ import type { Crosshair } from '../model/crosshair';
 import type { FrameModel } from '../model/frame-model';
 import { INVALIDATE_CURSOR, type Invalidation } from '../model/invalidation';
 import type { TimeIndex } from '../model/time-index';
-import type { TimeScale } from '../model/time-scale';
+import { RANGE_EPSILON, type TimeScale } from '../model/time-scale';
 import type { PriceAxes } from '../price-axes';
 import type { Series, TimeRange } from '../series';
 import { Listeners } from '../shared/listeners';
@@ -12,12 +12,7 @@ import { Listeners } from '../shared/listeners';
 /** The values of an event without any; never changed. */
 const NO_VALUES: ReadonlyMap<string, SeriesValue> = new Map();
 
-/**
- * Smallest change of a visible range that is reported, in bars and in milliseconds. A range that one
- * chart reports and another shows comes back with rounding errors; without a floor, two charts that
- * sync their ranges could echo them to each other in every frame.
- */
-const LOGICAL_EPSILON = 1e-6;
+/** Smallest change of the times in view that is reported, in milliseconds (see `RANGE_EPSILON`). */
 const TIME_EPSILON = 1e-3;
 
 /** Whether two numbers are the same, NaN included. */
@@ -244,7 +239,7 @@ export class ChartEvents {
 		const empty = scale.isEmpty || scale.width <= 0;
 		const from = empty ? NaN : scale.from;
 		const to = empty ? NaN : scale.to;
-		if (!near(from, this._logicalFrom, LOGICAL_EPSILON) || !near(to, this._logicalTo, LOGICAL_EPSILON)) {
+		if (!near(from, this._logicalFrom, RANGE_EPSILON) || !near(to, this._logicalTo, RANGE_EPSILON)) {
 			this._logicalFrom = from;
 			this._logicalTo = to;
 			if (this.logicalRange.active) {

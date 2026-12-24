@@ -92,6 +92,8 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 	public readonly scale: TimeScale;
 	/** Whether the chart waits for the shared animation frame (see `FrameClient`). */
 	public frameQueued = false;
+	/** The animation frame the chart last drew in (see `FrameClient`). */
+	public frameDrawn = 0;
 
 	// What the parts share.
 	private readonly _series: Series[] = [];
@@ -779,7 +781,12 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 		const { from, to } = range;
 		this._data.afterData(() => {
 			this._stateIo.viewSet();
+			// What charts that sync their ranges hand back: the range this one shows.
+			if (this.scale.shows(from, to)) {
+				return false;
+			}
 			this.scale.setVisibleRange(from, to);
+			return true;
 		});
 	}
 
@@ -1235,7 +1242,7 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 			if (layout.dirty) {
 				this._placeLayers();
 			}
-			this._accessibility.frame();
+			this._accessibility.frame(now);
 			if (layout.paneWidth > 0 && layout.paneHeight > 0) {
 				pane.render();
 				this._axisRenderer.render();
@@ -1243,6 +1250,8 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 				// The changed items of this frame are not drawn, and the next frame will not know them.
 				pane.stale = true;
 			}
+		} else if (this._accessibility.due) {
+			this._accessibility.frame(now);
 		}
 		// On its bar in the view just computed, before drawings are hovered and the overlay drawn.
 		this._events.place();

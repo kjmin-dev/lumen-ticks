@@ -15,6 +15,7 @@ describe('shared frame', () => {
 	};
 	const client = (name: string, write?: () => void): FrameClient => ({
 		frameQueued: false,
+		frameDrawn: 0,
 		frameRead: () => {
 			log.push(`read ${name}`);
 		},
@@ -62,6 +63,7 @@ describe('shared frame', () => {
 		const b = client('b');
 		const c: FrameClient = {
 			frameQueued: false,
+			frameDrawn: 0,
 			frameRead: () => {
 				throw failure;
 			},
@@ -99,6 +101,57 @@ describe('shared frame', () => {
 		};
 		runFrame();
 		expect(log).toEqual(['read a', 'write a']);
+	});
+
+	it('draws a client asked for by one that has drawn in the same animation frame', () => {
+		const b = client('b');
+		const c = client('c');
+		requestFrame(b);
+		requestFrame(c);
+		runFrame();
+		log.length = 0;
+		// A chain: a's draw moves b, and b's moves c and a.
+		const a = client('a', () => requestFrame(b));
+		b.frameWrite = () => {
+			log.push('write b');
+			requestFrame(c);
+			requestFrame(a);
+		};
+		requestFrame(a);
+		expect(frames.length).toBe(1);
+		runFrame();
+		expect(log).toEqual(['read a', 'write a', 'read b', 'write b', 'read c', 'write c']);
+		// Only `a`, which had drawn, is left for the next one.
+		expect(frames.length).toBe(1);
+		expect([a.frameQueued, b.frameQueued, c.frameQueued]).toEqual([true, false, false]);
+		cancelFrame(a);
+	});
+
+	it('leaves a client that has never drawn to the next animation frame', () => {
+		const added = client('added');
+		const a = client('a', () => requestFrame(added));
+		requestFrame(a);
+		runFrame();
+		expect(log).toEqual(['read a', 'write a']);
+		expect(frames.length).toBe(1);
+		runFrame();
+		expect(log).toEqual(['read a', 'write a', 'read added', 'write added']);
+	});
+
+	it('leaves out a linked client withdrawn before its round', () => {
+		const b = client('b');
+		requestFrame(b);
+		runFrame();
+		log.length = 0;
+		const a = client('a', () => {
+			requestFrame(b);
+			cancelFrame(b);
+		});
+		requestFrame(a);
+		runFrame();
+		expect(log).toEqual(['read a', 'write a']);
+		expect(b.frameQueued).toBe(false);
+		expect(frames.length).toBe(0);
 	});
 
 	it('leaves out a client withdrawn during the frame', () => {

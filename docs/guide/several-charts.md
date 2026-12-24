@@ -26,7 +26,9 @@ Charts share what the browser gives them instead of each taking its own:
   `worker: 'dedicated'` to isolate one chart on a thread of its own, or `createWorkerPool(...)` to
   manage a separate bounded pool with optional `warmup()` pre-starting and `destroy()` cleanup.
 - **Frames.** One animation frame draws every chart that changed. All charts read from the layout
-  before any of them writes to the DOM, and an error in one chart does not stop the others.
+  before any of them writes to the DOM, and an error in one chart does not stop the others. A chart
+  that a handler moves, as with [synced charts](events.md#synced-charts), is drawn in the same
+  animation frame as the chart that moved it.
 - **Size.** One `ResizeObserver` sizes the auto-sized charts. A chart fills the content box of its
   container, so padding and borders on the container are fine. Creating a chart or changing its
   options does not read the layout: the size is read once, in the first frame or when it is first

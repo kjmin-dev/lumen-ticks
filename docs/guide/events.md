@@ -126,6 +126,20 @@ pixel, the number a `colorBy: 'density'` series colors it by. It reads the rows 
 whichever renderer drew them, and looks only at those whose center is within the widest mark of the
 pixel's column, found by a binary search in time: cheap enough for every pointer move.
 
+### Keep a readout cheap
+
+A readout follows the pointer in every frame, and what it does to the page can cost more than the
+chart's own frame:
+
+- **Give it a size that does not depend on its text.** A legend that grows onto a second line, or a
+  toolbar that wraps, takes room from the chart below it: the chart is resized and draws everything
+  again, back and forth as the pointer moves. A fixed width and height, or `position: absolute` over
+  the chart, avoids that.
+- **Change text, not markup.** Keep the elements and set the `data` of their text nodes when the text
+  differs; `innerHTML` parses and styles new elements each time.
+- **Contain it.** With `contain: strict` (and a size of its own), a new text lays out the readout and
+  not the page around it.
+
 ## Synced charts
 
 ```ts
@@ -145,8 +159,9 @@ for (const chart of charts) {
 }
 ```
 
-Setting a range a chart already shows causes no event (a change of less than a millionth of a bar
-or a microsecond does not count), so the ranges settle after one round. Charts with the same bars
+Synced charts are drawn in the same animation frame, so they never show different views. Setting a
+range a chart already shows draws nothing and causes no event (a change of less than a millionth of a
+bar or a microsecond does not count), so the ranges settle after one round. Charts with the same bars
 can sync `visibleLogicalRangeChange` and `setVisibleLogicalRange` instead.
 
 ## Loading older history
