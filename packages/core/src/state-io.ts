@@ -286,10 +286,14 @@ export class StateIo {
 		}
 	}
 
-	/** Shows the times `from` to `to` as soon as the timeline can place them, as a restored view. */
-	public showTimes(from: number, to: number): void {
+	/**
+	 * Shows the times `from` to `to` as soon as the timeline can place them, as a restored view.
+	 * Returns false: it asks for the frames it needs itself.
+	 */
+	public showTimes(from: number, to: number): false {
 		this._pendingView = { from, to };
 		this.resolveView();
+		return false;
 	}
 
 	/**
@@ -315,6 +319,9 @@ export class StateIo {
 			return;
 		}
 		this._pendingView = null;
+		if (scale.shows(from, to)) {
+			return;
+		}
 		scale.setVisibleRange(from, to);
 		this._host.invalidate(INVALIDATE_LIGHT);
 	}

@@ -1,5 +1,5 @@
 import { createChart } from '@lumen-ticks/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MINUTE, TestChart, candles } from './drawing-helpers';
 
 function press(control: HTMLElement, key: string, options: KeyboardEventInit = {}) {
@@ -216,5 +216,86 @@ describe('accessible chart data', () => {
 		source.setData([]);
 		await t.settle();
 		expect(chart.element().querySelector('[role=status]')!.textContent).toBe('No chart data.');
+	});
+
+	/** A chart of 300 bars whose text was written long ago, and what reads and moves it. */
+	async function atRest() {
+		t = new TestChart({ localization: { timeFormatter: time => 'bar ' + time / MINUTE } });
+		const root = t.chart.element();
+		t.chart.addSeries('candlestick', { id: 'Price' }).setData(candles(300));
+		t.chart.timeScale().setVisibleLogicalRange({ from: 100, to: 140 });
+		await t.settle();
+		t.now += 10_000;
+		const slider = root.querySelector('input')!;
+		const summary = document.getElementById(root.getAttribute('aria-describedby')!)!;
+		const show = (from: number) => {
+			t.chart.timeScale().setVisibleLogicalRange({ from, to: from + 40 });
+			t.runFrames();
+		};
+		return { slider, summary, show };
+	}
+
+	it('writes the description at once after a pause, and then not in every frame of a pan', async () => {
+		const { slider, summary, show } = await atRest();
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			show(150);
+			expect(summary.textContent).toContain('from bar 150 to bar 190');
+			expect(slider.value).toBe('191');
+			for (let from = 151; from <= 170; from++) show(from);
+			expect(summary.textContent).toContain('from bar 150 to bar 190');
+			expect(slider.value).toBe('191');
+			// The view came to rest: nothing but the pause asks for the frame that catches up.
+			t.runFrames();
+			expect(t.frames).toHaveLength(0);
+			vi.advanceTimersByTime(500);
+			expect(t.frames).toHaveLength(1);
+			t.runFrames();
+			expect(summary.textContent).toContain('from bar 170 to bar 210');
+			expect(slider.value).toBe('211');
+			vi.advanceTimersByTime(5000);
+			expect(t.frames).toHaveLength(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('keeps up with a pan that does not stop', async () => {
+		const { summary, show } = await atRest();
+		const write = vi.spyOn(summary, 'textContent', 'set');
+		// 100 frames, 16 ms apart.
+		for (let i = 0; i < 100; i++) show(100 + i);
+		expect(write.mock.calls.length).toBeGreaterThanOrEqual(3);
+		expect(write.mock.calls.length).toBeLessThanOrEqual(4);
+	});
+
+	it('brings a waiting description up to date before the control takes the focus, and follows from there', async () => {
+		const { slider, summary, show } = await atRest();
+		show(150);
+		show(160);
+		expect(slider.value).toBe('191');
+		slider.focus();
+		expect(slider.value).toBe('201');
+		expect(slider.getAttribute('aria-valuetext')).toBe('Bar 201');
+		expect(summary.textContent).toContain('from bar 160 to bar 200');
+		t.runFrames();
+		show(170);
+		expect(summary.textContent).toContain('from bar 170 to bar 210');
+		show(171);
+		expect(summary.textContent).toContain('from bar 171 to bar 211');
+	});
+
+	it('leaves no timer behind when it is destroyed', async () => {
+		const { show } = await atRest();
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			show(150);
+			show(160);
+			expect(vi.getTimerCount()).toBe(1);
+			t.chart.destroy();
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

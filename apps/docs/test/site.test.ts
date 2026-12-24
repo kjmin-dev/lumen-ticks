@@ -201,6 +201,9 @@ describe('docs build output', () => {
 				assert.ok(existsSync(demoHtml), `missing built demo page /demo/${name}/index.html`);
 				const content = await readFile(demoHtml, 'utf8');
 				assert.ok(content.includes('<meta name="robots" content="noindex"'), `/demo/${name}/ must be noindex`);
+				const worker = /<script>fetch\('([^']+)'\)/.exec(content)?.[1];
+				assert.ok(worker !== undefined, `/demo/${name}/ must ask for the worker early`);
+				assert.ok(existsSync(join(dist, worker)), `/demo/${name}/ asks for ${worker}, which does not exist`);
 			}),
 		);
 

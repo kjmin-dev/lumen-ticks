@@ -330,6 +330,52 @@ describe('chart events', () => {
 		});
 	});
 
+	it.each(['logical ranges', 'times'])('pans charts that sync their %s as far as the pointer goes', async synced => {
+		await withCandles();
+		const other = new TestChart();
+		try {
+			other.chart.addSeries('candlestick', { id: 'eth' }).setData(candles(500));
+			await other.settle();
+			for (const [chart, peer] of [
+				[t.chart, other.chart],
+				[other.chart, t.chart],
+			] as const) {
+				if (synced === 'times') {
+					chart.timeScale().subscribe('visibleTimeRangeChange', range => {
+						if (range !== null) peer.timeScale().setVisibleRange(range);
+					});
+				} else {
+					chart.timeScale().subscribe('visibleLogicalRangeChange', range => {
+						if (range !== null) peer.timeScale().setVisibleLogicalRange(range);
+					});
+				}
+			}
+			t.chart.timeScale().setVisibleLogicalRange({ from: 109.5, to: 209.5 });
+			// Times beyond the bars a chart holds take the engine's answer.
+			for (let i = 0; i < 5; i++) {
+				other.runFrames();
+				// oxlint-disable-next-line no-await-in-loop
+				await new Promise(resolve => setTimeout(resolve, 0));
+			}
+			const start = xOf(150);
+			t.pointer('pointerdown', 300, 100);
+			// The pointer moves in every frame.
+			for (let i = 1; i <= 20; i++) {
+				t.pointer('pointermove', 300 + i * 5, 100);
+				other.runFrames();
+				// A chart that answered a frame late would put the range back to that of the last move.
+				expect(xOf(150)).toBeCloseTo(start + i * 5, 3);
+				expect(other.chart.timeScale().logicalToCoordinate(150)).toBeCloseTo(start + i * 5, 3);
+			}
+			t.pointer('pointerup', 400, 100);
+			other.runFrames();
+			expect(xOf(150)).toBeCloseTo(start + 100, 3);
+		} finally {
+			other.chart.destroy();
+			other.container.remove();
+		}
+	});
+
 	it('lets two charts sync their crosshairs and time ranges without echoing forever', async () => {
 		await withCandles();
 		const other = new TestChart();
@@ -366,11 +412,18 @@ describe('chart events', () => {
 			expect(range.to).toBeCloseTo(299.5 * MINUTE, 0);
 			expect(other.frames).toHaveLength(0);
 
+			// The other chart shows a move in the same animation frame, and none is left waiting.
 			t.pointer('pointermove', xOf(250), 100);
 			other.runFrames();
-			other.runFrames();
+			expect(other.frames).toHaveLength(0);
 			// Bar 250 of the first chart is bar 150 of the other, which starts 100 minutes later.
 			expect(crosshairs.at(-1)).toMatchObject({ source: 'api', logical: 150, time: 250 * MINUTE });
+
+			t.chart.timeScale().setVisibleLogicalRange({ from: 209.5, to: 309.5 });
+			other.runFrames();
+			expect(other.chart.timeScale().getVisibleRange()!.from).toBeCloseTo(209.5 * MINUTE, 0);
+			expect(other.chart.timeScale().logicalToCoordinate(109.5)).toBeCloseTo(0, 3);
+			expect(other.frames).toHaveLength(0);
 		} finally {
 			other.chart.destroy();
 			other.container.remove();

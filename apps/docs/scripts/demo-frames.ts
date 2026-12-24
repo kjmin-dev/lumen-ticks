@@ -2,9 +2,10 @@
 //
 // Each demo is a page of its own, in a frame. As built, it appears only at the end of a chain
 // of requests, each waiting for the one before: the docs page, the frame's page, its stylesheet,
-// and its scripts. After the build, this adds `modulepreload` links for every module a demo loads,
-// and writes each demo page into its frame as `srcdoc`, so the frame starts as soon as the docs
-// page arrives. The frame keeps its `src`, which the dev server uses because it does not run this.
+// its scripts, and the data engine's worker, which the scripts start. After the build, this adds
+// `modulepreload` links for every module a demo loads, asks for the worker early, and writes each
+// demo page into its frame as `srcdoc`, so the frame starts as soon as the docs page arrives. The
+// frame keeps its `src`, which the dev server uses because it does not run this.
 
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -61,25 +62,38 @@ export function demoFrames(): AstroIntegration {
 	};
 }
 
-/** Adds a `modulepreload` link for each module a demo page loads, and each module it imports. */
+/**
+ * Adds a `modulepreload` link for each module a demo page loads and each module it imports, and
+ * fetches the worker they start into the browser's cache, where the script finds it: Chromium has no
+ * preload for workers (it warns that `as="worker"` is invalid).
+ */
 async function preloadModules(html: string, root: string): Promise<string> {
 	const scripts = new Set(captures(html, /<script type="module" src="([^"]+)"/g));
 	const modules = new Set<string>();
+	const workers = new Set<string>();
 	const visit = async (url: string): Promise<void> => {
 		if (modules.has(url) || !url.startsWith('/')) {
 			return;
 		}
 		modules.add(url);
 		const code = await readFile(join(root, url), 'utf8');
+		for (const worker of captures(code, /new Worker\(\s*new URL\(\s*["'`](\/[^"'`]+\.js)["'`]/g)) {
+			workers.add(worker);
+		}
 		const imports = captures(code, /(?:from|import)\s*"(\.{1,2}\/[^"]+\.js)"/g);
 		await Promise.all(imports.map(path => visit(new URL(path, `file://${url}`).pathname)));
 	};
 	await Promise.all([...scripts].map(url => visit(url)));
-	const links = [...modules]
-		.filter(url => !scripts.has(url))
-		.map(url => `<link rel="modulepreload" href="${url}">`)
-		.join('');
-	return html.replace('</head>', `${links}</head>`);
+	if (workers.size === 0) {
+		// The pattern follows how the bundler writes the worker's URL; without a match it is out of date.
+		throw new Error('A demo page starts no worker that demo-frames.ts recognized');
+	}
+	const links = [
+		...[...modules].filter(url => !scripts.has(url)).map(url => `<link rel="modulepreload" href="${url}">`),
+		// Read to the end, or the entry in the cache would wait for the rest of the body.
+		...[...workers].map(url => `<script>fetch('${url}').then(r => r.arrayBuffer()).catch(() => {});</script>`),
+	];
+	return html.replace('</head>', `${links.join('')}</head>`);
 }
 
 /** The first group of each match. */

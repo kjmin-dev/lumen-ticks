@@ -134,17 +134,19 @@ export class DataFlow {
 
 	/**
 	 * Runs `action` once the engine has applied all data handed over so far, keeping call order.
-	 * Window requests in flight do not delay it: a view change does not depend on them.
+	 * Window requests in flight do not delay it: a view change does not depend on them. An action
+	 * that returns false changed nothing, and asks for no frame.
 	 */
-	public afterData(action: () => void): void {
+	public afterData(action: () => boolean | void): void {
 		if (this._closed) {
 			return;
 		}
 		const engine = this.engine;
 		if (engine === null || !engine.dataPending) {
 			this._host.syncView();
-			action();
-			this._host.invalidate(INVALIDATE_LIGHT);
+			if (action() !== false) {
+				this._host.invalidate(INVALIDATE_LIGHT);
+			}
 			return;
 		}
 		this._deferred.push({ seq: engine.barrier(), action });

@@ -8,15 +8,25 @@ import type { ChartOptions } from '../options';
 import type { ChartLayout } from '../render/layout';
 
 let nextId = 0;
+/** Contained, so a new text lays out the element alone and not the page around the chart. */
 const clipped =
-	'position:absolute;width:1px;height:1px;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;';
+	'position:absolute;width:1px;height:1px;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;contain:strict;';
+
+/**
+ * While the control does not have the focus, its text and position are written at most this often, in
+ * milliseconds. Every write makes the browser compute styles and layout, in every frame of a pan
+ * if the text followed the view, for a description that is read when the view is at rest.
+ */
+const PASSIVE_INTERVAL = 500;
 
 function stopPropagation(event: Event) {
 	event.stopPropagation();
 }
 
 function setText(element: HTMLElement, value: string) {
-	if (element.textContent !== value) element.textContent = value;
+	if (element.textContent === value) return false;
+	element.textContent = value;
+	return true;
 }
 
 /** One native range input per chart. Its units are the rows or buckets actually supplied by the engine. */
@@ -41,6 +51,12 @@ export class ChartAccessibility {
 	private firstBucket = 0;
 	private summaryDirty = true;
 	private description = '';
+	private empty = true;
+	/** When the text was last written for a view no one was reading, on the clock of the frames. */
+	private writtenAt = -Infinity;
+	private timer: ReturnType<typeof setTimeout> | null = null;
+	/** The text waited its interval: the next frame of any level brings it up to date. */
+	public due = false;
 
 	public constructor(
 		private keymap: ChartKeymap,
@@ -113,25 +129,51 @@ export class ChartAccessibility {
 		this.summaryDirty = true;
 		this.requested = true;
 	}
-	/** Runs after the model binds series columns and fits axes, before the overlay is painted. */
-	public frame() {
+	/**
+	 * Runs after the model binds series columns and fits axes, before the overlay is painted. With
+	 * the focus on the control, every frame brings it up to date. Without, a change is written at once
+	 * when the last one is `PASSIVE_INTERVAL` old, and otherwise in a frame after that interval. New
+	 * options, another set of series, and the first and the last bar do not wait.
+	 */
+	public frame(now: number) {
+		if (this.readout.updateInventory()) {
+			this.requested = true;
+			this.summaryDirty = true;
+		}
+		const urgent = this.focused || this.due || this.summaryDirty || this.empty !== this.scale.isEmpty;
+		if (!urgent && now - this.writtenAt < PASSIVE_INTERVAL) {
+			this.timer ??= setTimeout(this.onDue, this.writtenAt + PASSIVE_INTERVAL - now);
+			return;
+		}
+		if (this.update()) this.writtenAt = now;
+	}
+
+	private readonly onDue = () => {
+		this.timer = null;
+		this.due = true;
+		this.invalidate(INVALIDATE_CURSOR);
+	};
+
+	private settled() {
+		if (this.timer !== null) clearTimeout(this.timer);
+		this.timer = null;
+		this.due = false;
+	}
+
+	/** Brings the description and the control up to date with the view. Returns whether it wrote. */
+	private update(): boolean {
+		this.settled();
 		const scale = this.scale;
 		const size = 2 ** (this.model.drawn?.shift ?? 0);
 		const boundsChanged = this.first !== scale.first || this.end !== scale.end || this.size !== size;
 		this.first = scale.first;
 		this.end = scale.end;
 		this.size = size;
+		this.empty = scale.isEmpty;
 		this.firstBucket = Math.floor(scale.first / this.size);
-		const inventoryChanged = this.readout.updateInventory();
-		if (inventoryChanged) this.requested = true;
-		const summary = this.readout.summary(
-			scale.end - scale.first,
-			size,
-			this.description,
-			this.summaryDirty || inventoryChanged,
-		);
+		const summary = this.readout.summary(scale.end - scale.first, size, this.description, this.summaryDirty);
 		this.summaryDirty = false;
-		if (summary !== null) setText(this.summary, summary);
+		const described = summary !== null && setText(this.summary, summary);
 		if (boundsChanged) {
 			const last = Math.floor((scale.end - 1) / this.size);
 			this.slider.max = String(Math.max(1, last - this.firstBucket + 1));
@@ -146,15 +188,16 @@ export class ChartAccessibility {
 				setText(this.status, this.focused ? 'No chart data.' : '');
 			}
 			this.clearCrosshair();
-			return;
+			return described || boundsChanged;
 		}
 		// Track the currently displayed range on external pans and data replacement.
 		const firstVisible = Math.max(scale.first, Math.min(scale.end - 1, Math.ceil(scale.from)));
 		const lastVisible = Math.max(firstVisible, Math.min(scale.end - 1, Math.floor(scale.to)));
 		const index = this.focused ? Math.min(lastVisible, Math.max(firstVisible, this.index)) : lastVisible;
-		if (!this.focused && !boundsChanged && index === this.index) return;
+		if (!this.focused && !boundsChanged && index === this.index) return described;
 		this.index = index;
 		this.updateSelection();
+		return true;
 	}
 
 	private setValueText(text: string) {
@@ -265,6 +308,8 @@ export class ChartAccessibility {
 		event.preventDefault();
 	};
 	private readonly onFocus = () => {
+		// The view may have moved since the control was last written.
+		if (this.timer !== null || this.due) this.update();
 		this.focused = true;
 		this.requested = true;
 		this.ownsCrosshair = true;
@@ -297,6 +342,7 @@ export class ChartAccessibility {
 		this.ownsCrosshair = false;
 	}
 	public destroy() {
+		this.settled();
 		this.slider.removeEventListener('focus', this.onFocus);
 		this.slider.removeEventListener('blur', this.onBlur);
 		this.slider.removeEventListener('input', this.onInput);
