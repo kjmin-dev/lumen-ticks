@@ -1,7 +1,7 @@
 // Measures how soon the live demo of a documentation page shows its chart, on a first visit.
 //
 // Usage: node benchmarks/runner/demo-start.mjs [--dist <built docs>[,<another build>]] [--page /,/guides/events/]
-//        [--rtt 60] [--mbps 20] [--cpu 1] [--runs 7] [--even] [--out <file.json>]
+//        [--rtt 60] [--mbps 20] [--cpu 1] [--runs 7] [--even] [--workers on|blocked|off] [--out <file.json>]
 //
 // Serves the built site (`pnpm docs:build`) over HTTP/2 as a distant server would: every response
 // starts one round trip after its request, all of them share one line, and the most urgent goes first,
@@ -9,6 +9,9 @@
 // builds are measured in turns. Needs `openssl` for a certificate of its own, which the browser is told
 // to trust: from a server whose certificate it does not trust it caches nothing, and would load the
 // files of a demo twice.
+//
+// `--workers blocked` sends a content security policy that forbids workers, and `off` leaves the page
+// without `Worker`, as `worker: false` does for a chart: the data engine then runs on the page's thread.
 import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,10 +32,14 @@ const { values } = parseArgs({
 		cpu: { type: 'string', default: '1' },
 		runs: { type: 'string', default: '7' },
 		even: { type: 'boolean', default: false },
+		workers: { type: 'string', default: 'on' },
 		out: { type: 'string' },
 	},
 });
 const [rtt, mbps, cpu, runs] = [values.rtt, values.mbps, values.cpu, values.runs].map(Number);
+if (!['on', 'blocked', 'off'].includes(values.workers)) {
+	throw new Error(`--workers is on, blocked or off, not ${values.workers}`);
+}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 /** Bytes the line carries in a millisecond, and the size of a packet. */
 const RATE = mbps * 125;
@@ -71,6 +78,7 @@ async function serve(dist) {
 				'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
 				'content-encoding': 'br',
 				'cache-control': path.startsWith('/_astro/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+				...(values.workers === 'blocked' ? { 'content-security-policy': "worker-src 'none'" } : {}),
 			});
 			sending.push({ response, body: compressed.get(file), sent: 0, urgency });
 		}, rtt);
@@ -152,6 +160,11 @@ try {
 				const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 				const page = await context.newPage();
 				await page.addInitScript(watch);
+				if (values.workers === 'off') {
+					await page.addInitScript(() => {
+						delete window.Worker;
+					});
+				}
 				if (cpu > 1) {
 					const cdp = await context.newCDPSession(page);
 					await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
@@ -193,6 +206,7 @@ try {
 			cpu,
 			runs,
 			even: values.even,
+			workers: values.workers,
 		};
 		writeFileSync(values.out, JSON.stringify({ environment, results }));
 	}
