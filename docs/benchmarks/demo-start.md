@@ -3,8 +3,7 @@
 [Live demos](live-demos.md) measured the demos of the documentation site once they run. This document
 measures a first visit: how long a page takes to show the chart of its demo, and what its script
 consists of. The aim was to shorten that by giving each demo a script of its own. That turned out to
-be the small part; asking for the files earlier was the large one. A later change took the data engine
-for pages without workers [out of the chart's file](#the-engine-for-pages-without-workers).
+be the small part; asking for the files earlier was the large one.
 
 ## What the script consisted of
 
@@ -78,59 +77,13 @@ All ten demos were compared by screenshot between both builds: nine are the same
   the worker anyway.
 - **Asking behind the stylesheets**, so as not to compete with them: the script then waits for them, and
   so does everything below it. The page was painted 60 ms later, and the chart too was later.
+- **Loading the in-page data engine only where workers are blocked** would take the shared file from 143
+  to 104 KB compressed (27% less), the largest part that most pages never run. It is a change to
+  `@lumen-ticks/engine`, for every page that uses the library, and not one of the site.
 
 Raw runs: [fast line](demo-start-fast.json), [slow line](demo-start-slow.json),
 [slow line shared evenly](demo-start-slow-even.json), [with the split alone as the second of three
 builds](demo-start-split.json).
-
-## The engine for pages without workers
-
-More than a quarter of the chart's file was the data engine for pages where workers are blocked, which most pages
-never run. `@lumen-ticks/engine` now loads it with an `import()` when a chart needs it. This changes
-every page that uses the library, not only this site.
-
-A page with one chart, bundled from the packed packages; size of its script, KB compressed with gzip:
-
-| Bundler                     | Before | After | Apart, only without a worker |
-| --------------------------- | :----: | :---: | :--------------------------: |
-| Vite 8.4.6                  | 142.6  | 103.6 |             39.7             |
-| Rollup 5.2.1                | 142.8  | 103.6 |             40.2             |
-| webpack 5.114.3             | 142.6  | 103.9 |             39.6             |
-| Rspack 2.3.7                | 142.8  | 103.7 |             39.9             |
-| esbuild 0.28.2, `splitting` | 147.7  | 148.5 |              –               |
-| esbuild 0.28.2, one file    | 153.7  | 154.6 |              –               |
-
-esbuild gains nothing. It keeps every module that the entry reaches by static imports in the files loaded
-first, used or not, and the package's `index.ts` exports the engine too. Without those exports it splits
-like the others. webpack and Rspack were run with `resolve.fullySpecified: false` for the packages, whose
-files import each other without extensions; that was so before.
-
-First chart of the documentation site, as above, before → after in milliseconds (11 visits on the fast
-line, 5 on the slow one):
-
-| Workers                     | Line, page                           |    Chart    |   Chart, all visits   |
-| --------------------------- | ------------------------------------ | :---------: | :-------------------: |
-| allowed                     | 60 ms, 20 Mbit/s, home page          |  338 → 337  |   319–455 → 307–350   |
-| allowed                     | 60 ms, 20 Mbit/s, time zones guide   |  358 → 364  |   346–395 → 335–391   |
-| allowed                     | 150 ms, 1.6 Mbit/s, home page        | 1631 → 1470 | 1625–1645 → 1403–1531 |
-| allowed                     | 150 ms, 1.6 Mbit/s, time zones guide | 1636 → 1398 | 1540–1694 → 1386–1487 |
-| forbidden by the page's CSP | 60 ms, 20 Mbit/s, home page          |  314 → 397  |   288–341 → 381–405   |
-| forbidden by the page's CSP | 150 ms, 1.6 Mbit/s, home page        | 1731 → 1772 | 1611–1823 → 1746–2067 |
-| not there (`worker: false`) | 60 ms, 20 Mbit/s, home page          |  325 → 362  |   283–368 → 337–377   |
-| not there (`worker: false`) | 150 ms, 1.6 Mbit/s, home page        | 1680 → 1655 | 1590–1813 → 1623–1732 |
-
-- **With workers, the chart shows 10–15% sooner on the slow line.** On the fast one, where 38 KB take
-  15 ms, any difference is within the spread.
-- **Without workers it waits for one more request:** 37 to 83 ms on the fast line. On the slow line the
-  smaller first file makes up for most of it, and the ranges overlap.
-- **A file that does not arrive** is asked for again after one and after five seconds; Chromium does send
-  a new request then. In the bundles above but esbuild's, a chart whose first request was answered with an
-  error drew about 1.2 s after the page was opened, from a server on the same machine. If the file never
-  comes, the chart reports an `error` event. Browsers other than Chromium were not tried, and may remember a failed module until a reload.
-
-Raw runs: workers allowed ([fast](demo-start-engine-fast.json), [slow](demo-start-engine-slow.json)),
-forbidden ([fast](demo-start-engine-blocked-fast.json), [slow](demo-start-engine-blocked-slow.json)), not
-there ([fast](demo-start-engine-off-fast.json), [slow](demo-start-engine-off-slow.json)).
 
 ## Reproduce
 
@@ -139,5 +92,4 @@ pnpm bench:install
 pnpm docs:build
 node benchmarks/runner/demo-start.mjs --dist ../other-checkout/apps/docs/dist,apps/docs/dist
 node benchmarks/runner/demo-start.mjs --rtt 150 --mbps 1.6 --cpu 4 --runs 5 --page /,/guides/time-zones/   # and --even
-node benchmarks/runner/demo-start.mjs --workers blocked   # or off
 ```

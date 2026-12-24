@@ -108,8 +108,7 @@ export interface TimeScaleApi {
  * - `worker`: the worker of the data engine failed after it started. The data it held is gone and
  *   the chart does not start another: it keeps drawing what it holds, takes no more data, and
  *   whoever waits for it (`whenIdle`, `whenApplied`) is no longer kept waiting. `cause` is the event
- *   the worker fired. Every chart on the worker gets one. A chart without a worker gets it when the
- *   engine for this thread could not be loaded; `cause` is then what the browser reported.
+ *   the worker fired. Every chart on the worker gets one.
  * - `refused`: the engine did not apply `count` bars or points of the series `seriesId`: a time out
  *   of order, or between two bars that exist; or, for a heatmap or scatter, a removal (counted as 1)
  *   or correction (counted as its marks) that waited for marks let go under the memory limit which

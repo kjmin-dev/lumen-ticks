@@ -116,37 +116,6 @@ describe('chart errors', () => {
 		expect(() => t.chart.subscribe('nothing' as 'error', () => {})).toThrow(/no event "nothing"/);
 	});
 
-	it('reports an engine for this thread that cannot be loaded, and keeps nobody waiting', async () => {
-		vi.doMock('../../engine/src/local', () => {
-			throw new Error('offline');
-		});
-		try {
-			chart();
-			t.chart.subscribe('error', error => errors.push(error));
-			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-			const series = t.chart.addSeries('candlestick');
-			series.setData(candles(50));
-			t.chart.timeScale().fitContent();
-			const plugin = t.chart.registerIndicators('https://example.com/indicators.js').catch(String);
-			const applied = t.chart.whenApplied();
-			// Two more tries, each after a wait.
-			await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
-			vi.advanceTimersByTime(1000);
-			await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
-			expect(errors).toEqual([]);
-			vi.advanceTimersByTime(4000);
-			await applied;
-			expect(await plugin).toMatch(/could not be loaded/);
-			expect(errors).toHaveLength(1);
-			expect(errors[0]!.kind).toBe('worker');
-			expect(errors[0]!.message).toMatch(/^The data engine could not be loaded: /);
-			expect(errors[0]!.cause).toBeInstanceOf(Error);
-		} finally {
-			vi.useRealTimers();
-			vi.doUnmock('../../engine/src/local');
-		}
-	});
-
 	describe('a worker that fails after it started', () => {
 		it('settles whoever waits, keeps drawing what the chart holds, and takes no more data', async () => {
 			chart(true);

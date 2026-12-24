@@ -260,8 +260,6 @@ await chart.whenIdle(); // resolves once everything handed over so far is painte
 
 If the page's Content Security Policy blocks workers, Lumen Ticks automatically falls back to running the engine on the main thread in short time slices behind the exact same API.
 
-The engine for the main thread is a file of its own (about 40 KB compressed), which Vite, Rollup, webpack and Rspack keep out of your main bundle. Only a page that needs it loads it, from where the rest of your bundle is served, so its first chart waits for one more request.
-
 When a bundler needs the worker declared in application code — or when you want to cap shared workers globally — call `configureWorker(...)` once at app startup. Every package re-exports its own standalone `./worker` entry (so Vite `?worker` constructors, `?url` strings, `URL`s, static paths, and custom factories all work without installing `@lumen-ticks/engine`). You can also override per chart with `worker: false`, `worker: 'dedicated'`, or an explicit `createWorkerPool(...)`:
 
 <Tabs syncKey="framework">

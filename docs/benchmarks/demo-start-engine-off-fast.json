@@ -1,7 +1,0 @@
-{
-	"environment": {"browser":"Chromium 159.0.8154.112","platform":"linux","rtt":60,"mbps":20,"cpu":1,"runs":11,"even":false,"workers":"off"},
-	"results": [
-		{"path":"/","build":1,"twice":0,"bytes":182586,"page":176,"frame":199,"scripts":212,"chart":325,"charts":[368,309,326,323,340,342,325,318,328,305,283]},
-		{"path":"/","build":2,"twice":0,"bytes":183677,"page":176,"frame":200,"scripts":333,"chart":362,"charts":[377,371,337,364,366,352,362,363,358,346,355]}
-	]
-}
