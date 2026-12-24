@@ -1,5 +1,12 @@
 # @lumen-ticks/svelte
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [c791ecb]
+  - @lumen-ticks/core@0.1.1
+
 ## 0.1.0
 
 ### Minor Changes
