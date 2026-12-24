@@ -1,1 +1,13 @@
-{"environment":{"browser":"Chromium 159.0.8154.112","platform":"linux","rtt":60,"mbps":20,"cpu":1,"runs":7},"results":[{"path":"/","build":1,"twice":0,"bytes":186061,"page":176,"frame":187,"scripts":315,"chart":408,"charts":[424,398,408,371,370,427,437]},{"path":"/","build":2,"twice":0,"bytes":182586,"page":176,"frame":182,"scripts":203,"chart":311,"charts":[316,307,304,293,311,331,338]},{"path":"/guides/drawings/","build":1,"twice":0,"bytes":186061,"page":176,"frame":219,"scripts":340,"chart":425,"charts":[437,424,441,420,377,425,429]},{"path":"/guides/drawings/","build":2,"twice":0,"bytes":182520,"page":180,"frame":224,"scripts":230,"chart":329,"charts":[333,357,319,342,323,329,310]},{"path":"/guides/time-zones/","build":1,"twice":0,"bytes":186061,"page":176,"frame":209,"scripts":330,"chart":415,"charts":[393,421,415,420,445,412,377]},{"path":"/guides/time-zones/","build":2,"twice":0,"bytes":182194,"page":180,"frame":217,"scripts":226,"chart":336,"charts":[326,336,348,351,303,320,349]},{"path":"/playground/","build":1,"twice":0,"bytes":186061,"page":176,"frame":202,"scripts":322,"chart":440,"charts":[436,456,429,456,416,440,446]},{"path":"/playground/","build":2,"twice":0,"bytes":182926,"page":176,"frame":203,"scripts":211,"chart":346,"charts":[347,350,343,327,316,359,346]}]}
+{
+	"environment": {"browser":"Chromium 159.0.8154.112","platform":"linux","rtt":60,"mbps":20,"cpu":1,"runs":7},
+	"results": [
+		{"path":"/","build":1,"twice":0,"bytes":186061,"page":176,"frame":187,"scripts":315,"chart":408,"charts":[424,398,408,371,370,427,437]},
+		{"path":"/","build":2,"twice":0,"bytes":182586,"page":176,"frame":182,"scripts":203,"chart":311,"charts":[316,307,304,293,311,331,338]},
+		{"path":"/guides/drawings/","build":1,"twice":0,"bytes":186061,"page":176,"frame":219,"scripts":340,"chart":425,"charts":[437,424,441,420,377,425,429]},
+		{"path":"/guides/drawings/","build":2,"twice":0,"bytes":182520,"page":180,"frame":224,"scripts":230,"chart":329,"charts":[333,357,319,342,323,329,310]},
+		{"path":"/guides/time-zones/","build":1,"twice":0,"bytes":186061,"page":176,"frame":209,"scripts":330,"chart":415,"charts":[393,421,415,420,445,412,377]},
+		{"path":"/guides/time-zones/","build":2,"twice":0,"bytes":182194,"page":180,"frame":217,"scripts":226,"chart":336,"charts":[326,336,348,351,303,320,349]},
+		{"path":"/playground/","build":1,"twice":0,"bytes":186061,"page":176,"frame":202,"scripts":322,"chart":440,"charts":[436,456,429,456,416,440,446]},
+		{"path":"/playground/","build":2,"twice":0,"bytes":182926,"page":176,"frame":203,"scripts":211,"chart":346,"charts":[347,350,343,327,316,359,346]}
+	]
+}
