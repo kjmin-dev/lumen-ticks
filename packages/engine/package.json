@@ -1,6 +1,6 @@
 {
 	"name": "@lumen-ticks/engine",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Lumen Ticks data engine: columnar chunk store and compute kernels.",
 	"license": "MIT",
 	"repository": {
