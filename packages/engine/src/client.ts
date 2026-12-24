@@ -1,5 +1,4 @@
 import type { MarksChange, MarksData, MarksKind, MarksRequest, MarksTimeline, MarksUpdate } from './marks/protocol.js';
-import { type EngineTransport, LocalTransport } from './host.js';
 import { type WorkerOption, connectEngineWorker } from './pool.js';
 import {
 	type Command,
@@ -9,6 +8,7 @@ import {
 	TICK_STRIDE,
 	packPatches,
 } from './protocol.js';
+import type { EngineTransport } from './transport.js';
 
 export interface EngineOptions {
 	/**
@@ -42,6 +42,11 @@ interface Held {
 }
 
 const NO_TRANSFER: ArrayBuffer[] = [];
+/**
+ * How long to wait before asking again for the engine's code for this thread, in milliseconds. A
+ * network that failed the worker's file may well fail this one, and be back a moment later.
+ */
+const RETRY_MS = [1000, 4000];
 
 /**
  * Asynchronous interface to the data engine. Calling code is the same whether the engine runs in a
@@ -59,8 +64,9 @@ export class EngineClient {
 	public onmarksfetch: ((event: EngineEvent) => void) | null = null;
 	/**
 	 * Called once if the engine stops for good, with a message and what reported it: the worker it
-	 * ran in failed after it started. What the engine held is gone with it. Commands it had not
-	 * answered count as answered from then on, so `whenIdle` resolves, and later commands are dropped.
+	 * ran in failed after it started, or it was to run on this thread and its code could not be
+	 * loaded. What the engine held is gone with it. Commands it had not answered count as answered
+	 * from then on, so `whenIdle` resolves, and later commands are dropped.
 	 */
 	public onlost: ((message: string, cause: unknown) => void) | null = null;
 	private _transport: EngineTransport | null = null;
@@ -80,7 +86,7 @@ export class EngineClient {
 	private _lost = false;
 	private _idle: (() => void)[] = [];
 	private _mode: 'connecting' | 'worker' | 'local' = 'connecting';
-	/** Gives back the engine's place on a worker that has not answered yet. */
+	/** Gives up what the engine waits for: its place on a worker starting, or the next try to load its code. */
 	private _abortConnect: (() => void) | null = null;
 
 	public constructor(options: EngineOptions = {}) {
@@ -94,12 +100,12 @@ export class EngineClient {
 			},
 			() => {
 				this._abortConnect = null;
-				this._attach(new LocalTransport(), 'local');
+				this._runHere();
 			},
 		);
 		if (release === false || release === null) {
 			// Local mode requested, workers unavailable, or creating the worker threw.
-			this._attach(new LocalTransport(), 'local');
+			this._runHere();
 		} else if (this._transport === null) {
 			this._abortConnect = release;
 		}
@@ -422,6 +428,30 @@ export class EngineClient {
 		} else {
 			this._transport.post(command, transfer);
 		}
+	}
+
+	/**
+	 * Runs the engine on this thread. Its code is a module of its own, loaded here: most pages have
+	 * a worker, and a bundler then leaves the engine out of what they load. Commands wait meanwhile
+	 * as they do for a worker.
+	 */
+	private _runHere(attempt = 0): void {
+		this._mode = 'local';
+		import('./local.js').then(
+			({ LocalTransport }) => this._attach(new LocalTransport(), 'local'),
+			(error: unknown) => {
+				if (this._destroyed) {
+					return;
+				}
+				const wait = RETRY_MS[attempt];
+				if (wait === undefined) {
+					this._lose(`The data engine could not be loaded: ${error instanceof Error ? error.message : error}`, error);
+					return;
+				}
+				const timer = setTimeout(() => this._runHere(attempt + 1), wait);
+				this._abortConnect = () => clearTimeout(timer);
+			},
+		);
 	}
 
 	private _attach(transport: EngineTransport, mode: 'worker' | 'local'): void {

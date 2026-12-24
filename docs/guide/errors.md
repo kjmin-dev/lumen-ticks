@@ -37,6 +37,11 @@ kinds:
   never be answered then, so the worker is stopped. Every chart on that worker gets an error of its
   own, since charts can share a worker (see [several charts](several-charts.md)). `cause` is the
   event.
+
+  A chart without a worker loads the engine for the page's thread as a file of its own. If that
+  file does not arrive, also not when asked for again after one and after five seconds, the chart
+  has no engine at all and reports the same kind of error, with what the browser said as `cause`.
+
 - **`refused`**: the engine did not apply `count` bars or points of the series `seriesId`: an update
   whose time falls between two bars or before the first, or a history whose times stop increasing.
   The refused bars are left out and the rest is applied. For a heatmap or scatter, it is also a
@@ -67,4 +72,5 @@ To go on, destroy the chart and create a new one with its data. `saveState()` be
 and `restoreState()` on the new chart keep its options, series, indicators, drawings and view.
 
 A worker that fails while it starts is not an error: the chart falls back to the page's thread, as
-it does when the page blocks workers, and no data is lost.
+it does when the page blocks workers, and no data is lost. It loads the engine for that thread then,
+and what you hand it in the meantime waits.

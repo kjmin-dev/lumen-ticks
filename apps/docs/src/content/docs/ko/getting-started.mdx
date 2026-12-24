@@ -251,6 +251,8 @@ await chart.whenIdle(); // 지금까지 전달한 데이터가 화면에 그려�
 
 페이지의 CSP가 워커를 차단하면 동일한 인터페이스로 메인 스레드 타임슬라이스 모드로 자동 전환됩니다.
 
+메인 스레드용 엔진은 별도 파일(압축 기준 약 40KB)이며, Vite, Rollup, webpack, Rspack은 이 파일을 주 번들에서 분리합니다. 워커를 쓰지 않는 페이지만 번들의 나머지와 같은 위치에서 이 파일을 불러오므로, 그런 페이지의 첫 차트는 요청 하나만큼 더 기다립니다.
+
 번들러에서 워커 엔트리를 명시적으로 선언하거나 페이지 전체의 워커 수를 제한하려면 앱 진입점에서 `configureWorker(...)`를 한 번만 호출하세요. 모든 패키지가 독립 번들된 `./worker` 엔트리를 직접 제공하므로 `@lumen-ticks/engine`을 따로 설치하지 않아도 Vite `?worker` 생성자, `?url` 문자열, `URL`, 정적 경로, 커스텀 팩토리를 그대로 넘길 수 있습니다. 개별 차트에서는 `worker: false`, `worker: 'dedicated'`, 또는 `createWorkerPool(...)`로 세밀하게 오버라이드할 수 있습니다:
 
 <Tabs syncKey="framework">

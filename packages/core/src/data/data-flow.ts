@@ -37,7 +37,7 @@ export interface DataFlowHost {
 	resolveView(): void;
 	/** An event was handled: whoever waits for the chart may have nothing left to wait for. */
 	settled(): void;
-	/** The engine threw while running a command (`engine`), or its worker failed (`worker`). */
+	/** The engine threw while running a command (`engine`), or it is gone for good (`worker`, see `ChartError`). */
 	failed(kind: 'engine' | 'worker', message: string, cause: unknown): void;
 	/** The engine did not apply `count` rows of the series or marks series with engine id `id`. */
 	refused(id: number, count: number): void;
@@ -234,9 +234,10 @@ export class DataFlow {
 	};
 
 	/**
-	 * The worker of the engine failed, and the rows it held are gone with it. The chart keeps drawing
-	 * the rows it holds and starts no other engine, since the data would not be there. Nothing it waits
-	 * for will come: datafeed requests are dropped, and calls held back for data run now.
+	 * The worker of the engine failed, and the rows it held are gone with it; or there is no worker and
+	 * the engine for this thread could not be loaded. The chart keeps drawing the rows it holds and
+	 * starts no other engine, since the data would not be there. Nothing it waits for will come:
+	 * datafeed requests are dropped, and calls held back for data run now.
 	 */
 	private readonly _onLost = (message: string, cause: unknown): void => {
 		this._fetches.abort(null);
