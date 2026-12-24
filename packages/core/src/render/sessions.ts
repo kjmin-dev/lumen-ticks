@@ -1,5 +1,5 @@
-import type { LineStyle } from '../options';
-import { NO_DASH, dashPattern } from './chrome';
+import type { LineStyle } from '../options.js';
+import { NO_DASH, dashPattern } from './chrome.js';
 
 /** Background behind runs of bars, from `left[i]` to `right[i]` (device pixels), the full height. */
 export function drawExtendedHours(

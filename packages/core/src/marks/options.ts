@@ -1,5 +1,5 @@
-import { DEFAULT_PRICE_SCALE_ID } from '../options';
-import type { Palette } from './palette';
+import { DEFAULT_PRICE_SCALE_ID } from '../options.js';
+import type { Palette } from './palette.js';
 
 /** What heatmap and scatter series have in common. */
 export interface MarkSeriesOptionsCommon {

@@ -1,9 +1,15 @@
-import { type ChartOptions, type LocalizationOptions, optionsEqual } from '../options';
-import { SessionMarks } from './session-marks';
-import { type SessionCalendar, type SessionInfo, type SessionSchedule, formatDay, sessionCalendar } from './sessions';
-import { TimeFormat } from './time-format';
-import { DATE_BARS } from './time-ticks';
-import { type TimeZone, timeZone } from './time-zone';
+import { type ChartOptions, type LocalizationOptions, optionsEqual } from '../options.js';
+import { SessionMarks } from './session-marks.js';
+import {
+	type SessionCalendar,
+	type SessionInfo,
+	type SessionSchedule,
+	formatDay,
+	sessionCalendar,
+} from './sessions.js';
+import { TimeFormat } from './time-format.js';
+import { DATE_BARS } from './time-ticks.js';
+import { type TimeZone, timeZone } from './time-zone.js';
 
 /**
  * How a chart shows time: its time zone, session schedule and label formats, compiled from the

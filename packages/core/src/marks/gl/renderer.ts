@@ -1,13 +1,13 @@
-import { canvasFits, trackCanvas } from '../../shared/canvas-budget';
-import type { HeatSlots, MarkFrame, MarkRendererReason } from '../backend';
-import { heatStyle, scatterBounds, scatterRecords } from '../gpu/geometry';
-import { heatEdge, heatRowSpan, pointPixels, slotColors, StampCache } from '../render';
-import { HeatPan, HeatRanges } from '../heat-ranges';
-import type { ScatterOptions } from '../options';
-import { PALETTE_SIZE, paletteIndex, parseColor, unpackColor } from '../palette';
-import { GlBudget, GlContext, type GlProgram, GlUnsupported } from './context';
-import { GlDensity, packScatterCellRows, packScatterRows } from './density';
-import { WordTexture } from './texture';
+import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
+import type { HeatSlots, MarkFrame, MarkRendererReason } from '../backend.js';
+import { heatStyle, scatterBounds, scatterRecords } from '../gpu/geometry.js';
+import { heatEdge, heatRowSpan, pointPixels, slotColors, StampCache } from '../render.js';
+import { HeatPan, HeatRanges } from '../heat-ranges.js';
+import type { ScatterOptions } from '../options.js';
+import { PALETTE_SIZE, paletteIndex, parseColor, unpackColor } from '../palette.js';
+import { GlBudget, GlContext, type GlProgram, GlUnsupported } from './context.js';
+import { GlDensity, packScatterCellRows, packScatterRows } from './density.js';
+import { WordTexture } from './texture.js';
 
 const SPAN = { low: 0, high: 0 };
 

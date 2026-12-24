@@ -1,5 +1,5 @@
-import { DAY, HOUR, MINUTE, SECOND, civil, civilDay, civilMonth, civilYear, daysFromCivil } from './calendar';
-import { type TimeZone, timeZone } from './time-zone';
+import { DAY, HOUR, MINUTE, SECOND, civil, civilDay, civilMonth, civilYear, daysFromCivil } from './calendar.js';
+import { type TimeZone, timeZone } from './time-zone.js';
 
 /** `regular` hours, or extended hours before (`pre`) or after (`post`) them. */
 export type SessionKind = 'regular' | 'pre' | 'post';

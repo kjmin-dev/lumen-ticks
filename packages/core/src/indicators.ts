@@ -11,12 +11,12 @@ import {
 	indicatorInfo,
 	resolveParams,
 } from '@lumen-ticks/engine';
-import type { HeatmapSeriesApi, ScatterSeriesApi } from './marks/series';
-import { INVALIDATE_LIGHT } from './model/invalidation';
-import { type DeepPartial, type HistogramOptions, type LineOptions, definedOnly, shallowEqual } from './options';
-import type { SeriesRenderer } from './primitives';
-import { type AnySeriesOptions, Series, type SeriesApi, type SeriesHost, defaultSeriesOptions } from './series';
-import type { IndicatorInputState, IndicatorPlan, IndicatorState, SeriesReference } from './state';
+import type { HeatmapSeriesApi, ScatterSeriesApi } from './marks/series.js';
+import { INVALIDATE_LIGHT } from './model/invalidation.js';
+import { type DeepPartial, type HistogramOptions, type LineOptions, definedOnly, shallowEqual } from './options.js';
+import type { SeriesRenderer } from './primitives.js';
+import { type AnySeriesOptions, Series, type SeriesApi, type SeriesHost, defaultSeriesOptions } from './series.js';
+import type { IndicatorInputState, IndicatorPlan, IndicatorState, SeriesReference } from './state.js';
 
 /** A column of a series an indicator input can read. On a line or histogram, every price name reads its value. */
 export type SourceColumn = 'time' | 'open' | 'high' | 'low' | 'close' | 'volume' | 'value';

@@ -1,5 +1,5 @@
-import type { SeriesView } from '../views/series-view';
-import { NO_DASH } from './chrome';
+import type { SeriesView } from '../views/series-view.js';
+import { NO_DASH } from './chrome.js';
 
 /**
  * Every function here draws items `[from, to)` of a view, all of them by default. A frame that

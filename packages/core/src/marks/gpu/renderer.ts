@@ -1,12 +1,12 @@
-import { heatEdge, heatRowSpan, slotColors } from '../render';
-import { HeatRanges, HeatPan } from '../heat-ranges';
-import { canvasFits, trackCanvas } from '../../shared/canvas-budget';
-import type { GpuBackend, HeatSlots, MarkFrame } from '../backend';
-import type { ScatterOptions } from '../options';
-import { PALETTE_SIZE, parseColor, paletteIndex, unpackColor } from '../palette';
-import { Premultiplier } from '../premultiply';
-import type { GpuKernel, GpuPath, GpuResources } from './device';
-import { heatStyle, PriceBands, scatterBounds, scatterRecords, fitsTileIndex } from './geometry';
+import { heatEdge, heatRowSpan, slotColors } from '../render.js';
+import { HeatRanges, HeatPan } from '../heat-ranges.js';
+import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
+import type { GpuBackend, HeatSlots, MarkFrame } from '../backend.js';
+import type { ScatterOptions } from '../options.js';
+import { PALETTE_SIZE, parseColor, paletteIndex, unpackColor } from '../palette.js';
+import { Premultiplier } from '../premultiply.js';
+import type { GpuKernel, GpuPath, GpuResources } from './device.js';
+import { heatStyle, PriceBands, scatterBounds, scatterRecords, fitsTileIndex } from './geometry.js';
 
 // WebGPU IDL flag values. The DOM declarations shipped by the supported TypeScript
 // compilers agree on the interfaces but differ on these global flag namespaces.

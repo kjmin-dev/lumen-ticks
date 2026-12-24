@@ -1,4 +1,4 @@
-import { DAY, MINUTE, SECOND, civil, civilDay, civilMonth, civilYear } from './calendar';
+import { DAY, MINUTE, SECOND, civil, civilDay, civilMonth, civilYear } from './calendar.js';
 
 /** What a time axis label marks: the start of a year, a month, a day, a session, or a time. */
 export type TickMarkKind = 'year' | 'month' | 'day' | 'session' | 'time';

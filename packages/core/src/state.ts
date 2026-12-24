@@ -1,14 +1,14 @@
 import { MARK_COLUMNS_OF, type MarkColumn, type IndicatorInfo, resolveParams } from '@lumen-ticks/engine';
-import { type Drawing, checkPoints } from './drawings/drawing';
+import { type Drawing, checkPoints } from './drawings/drawing.js';
 import {
 	DRAWING_STATE_VERSION,
 	type DrawingState,
 	type DrawingType,
 	POINT_COUNTS,
 	drawingOptions,
-} from './drawings/types';
-import type { SourceColumn } from './indicators';
-import type { SessionSchedule, TradingSession } from './model/sessions';
+} from './drawings/types.js';
+import type { SourceColumn } from './indicators.js';
+import type { SessionSchedule, TradingSession } from './model/sessions.js';
 import {
 	BASE_OPTIONS,
 	type ChartOptions,
@@ -17,10 +17,10 @@ import {
 	type HistogramOptions,
 	type LineOptions,
 	type LocalizationOptions,
-} from './options';
-import type { PriceRange } from './price-axes';
-import type { MarkSeriesState } from './marks/state';
-import { type AnySeriesOptions, type SeriesType, defaultSeriesOptions } from './series';
+} from './options.js';
+import type { PriceRange } from './price-axes.js';
+import type { MarkSeriesState } from './marks/state.js';
+import { type AnySeriesOptions, type SeriesType, defaultSeriesOptions } from './series.js';
 
 /**
  * Version of `ChartState`. `ChartApi.restoreState` refuses a state of another version; the drawings

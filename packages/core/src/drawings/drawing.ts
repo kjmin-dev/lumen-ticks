@@ -7,9 +7,9 @@ import {
 	type PaneView,
 	type PrimitiveBounds,
 	type PrimitiveHost,
-} from '../primitives';
-import { NO_DASH, dashPattern } from '../render/chrome';
-import { clipLine, crisp, nearSegment } from './geometry';
+} from '../primitives.js';
+import { NO_DASH, dashPattern } from '../render/chrome.js';
+import { clipLine, crisp, nearSegment } from './geometry.js';
 import {
 	DEFAULT_PRICE_SCALE_ID,
 	DRAWING_STATE_VERSION,
@@ -20,7 +20,7 @@ import {
 	type DrawingType,
 	POINT_COUNTS,
 	drawingOptions,
-} from './types';
+} from './types.js';
 
 /** Radius of a point's handle, in CSS pixels. */
 export const HANDLE_RADIUS = 5;

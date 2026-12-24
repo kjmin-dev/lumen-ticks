@@ -1,5 +1,5 @@
-import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation';
-import type { TimeScale } from '../model/time-scale';
+import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation.js';
+import type { TimeScale } from '../model/time-scale.js';
 
 /**
  * Takes presses that land on something it edits (a drawing) instead of panning. Positions are CSS

@@ -1,8 +1,8 @@
 import type { WorkerOption, WorkerPool } from '@lumen-ticks/engine';
-import { type ChartKeyBindings, ChartKeymap, defaultChartKeymap } from './input/chart-key-bindings';
-import type { MarkRenderer } from './marks/backend';
-import type { SessionSchedule } from './model/sessions';
-import type { TickMarkFormatter, TimeFormatter } from './model/time-format';
+import { type ChartKeyBindings, ChartKeymap, defaultChartKeymap } from './input/chart-key-bindings.js';
+import type { MarkRenderer } from './marks/backend.js';
+import type { SessionSchedule } from './model/sessions.js';
+import type { TickMarkFormatter, TimeFormatter } from './model/time-format.js';
 
 /** Every key optional, at every level. Functions, constructors, arrays, URLs and worker pools are taken as they are. */
 export type DeepPartial<T> = T extends (...args: never[]) => unknown

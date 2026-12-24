@@ -1,8 +1,8 @@
-import type { FrameModel } from '../model/frame-model';
-import { AXIS_PADDING, type PriceAxes } from '../price-axes';
-import type { ChartSettings } from '../settings';
-import { type AxisStyle, drawPriceAxis, drawTimeAxis } from './chrome';
-import type { ChartLayout } from './layout';
+import type { FrameModel } from '../model/frame-model.js';
+import { AXIS_PADDING, type PriceAxes } from '../price-axes.js';
+import type { ChartSettings } from '../settings.js';
+import { type AxisStyle, drawPriceAxis, drawTimeAxis } from './chrome.js';
+import type { ChartLayout } from './layout.js';
 
 /** Draws the price axes and the time axis, each on its own canvas and only when its ticks changed. */
 export class AxisRenderer {

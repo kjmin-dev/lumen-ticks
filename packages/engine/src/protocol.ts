@@ -1,4 +1,4 @@
-import type { IndicatorInfo } from './indicators/definition';
+import type { IndicatorInfo } from './indicators/definition.js';
 import type {
 	MarksChange,
 	MarksData,
@@ -6,7 +6,7 @@ import type {
 	MarksRequest,
 	MarksRestoreResult,
 	MarksUpdate,
-} from './marks/protocol';
+} from './marks/protocol.js';
 
 /** Kind of a series store: OHLCV keeps six columns, a line keeps time and one value. */
 export type SeriesKind = 'ohlcv' | 'line';

@@ -2,7 +2,9 @@
 
 ## 0.1.1
 
-No changes in this release.
+### Patch Changes
+
+- **Fixed: the package could not be loaded by webpack and Rspack in their default setup, nor by Node.** Its files imported each other without the file extension, which these require of an ES module package. TypeScript with `moduleResolution: "NodeNext"` did not find the types behind them either.
 
 ## 0.1.0
 

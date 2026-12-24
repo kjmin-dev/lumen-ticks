@@ -1,5 +1,5 @@
 import type { TimelineResolution } from '@lumen-ticks/engine';
-import type { LevelWindow } from '../data/window-cache';
+import type { LevelWindow } from '../data/window-cache.js';
 
 /** The position is right for the current timeline. */
 const VALID = 0;

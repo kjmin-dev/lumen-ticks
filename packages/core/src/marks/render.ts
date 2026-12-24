@@ -1,5 +1,5 @@
-import { PALETTE_SIZE, type ValueMapping } from './palette';
-import type { TimeMap } from './time-map';
+import { PALETTE_SIZE, type ValueMapping } from './palette.js';
+import type { TimeMap } from './time-map.js';
 
 /**
  * Drawing marks into a pixel buffer: 32-bit pixels of the pane that one `putImageData` hands over.

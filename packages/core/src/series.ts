@@ -7,11 +7,11 @@ import {
 	type Packed,
 	packCandles,
 	packLine,
-} from './data/input';
-import type { IndicatorApi, IndicatorOptions } from './indicators';
-import { INVALIDATE_LIGHT, type Invalidation } from './model/invalidation';
-import type { PriceScale } from './model/price-scale';
-import type { PanePrimitive, SeriesRenderer } from './primitives';
+} from './data/input.js';
+import type { IndicatorApi, IndicatorOptions } from './indicators.js';
+import { INVALIDATE_LIGHT, type Invalidation } from './model/invalidation.js';
+import type { PriceScale } from './model/price-scale.js';
+import type { PanePrimitive, SeriesRenderer } from './primitives.js';
 import {
 	type CandlestickOptions,
 	DEFAULT_CANDLESTICK_OPTIONS,
@@ -22,9 +22,9 @@ import {
 	type LineOptions,
 	definedOnly,
 	shallowEqual,
-} from './options';
-import type { PriceAxis, PriceScaleApi } from './price-axes';
-import { SeriesView } from './views/series-view';
+} from './options.js';
+import type { PriceAxis, PriceScaleApi } from './price-axes.js';
+import { SeriesView } from './views/series-view.js';
 
 /** Bars the chart asks a datafeed for: the ones with times in `[from, to]`, which it held before. */
 export interface DatafeedRequest {

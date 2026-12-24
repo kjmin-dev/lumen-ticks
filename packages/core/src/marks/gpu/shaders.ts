@@ -1,4 +1,4 @@
-import type { MarkTextureFormat } from './device';
+import type { MarkTextureFormat } from './device.js';
 // All geometry entering the shaders is integer device pixels or sorted window indices.
 // Colors arrive premultiplied as the page's Canvas 2D premultiplies them (marks/premultiply.ts), and
 // are stored as they are. The image holds the pane transposed, as the Canvas 2D and WebGL2 paths

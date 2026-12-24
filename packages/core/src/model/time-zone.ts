@@ -1,4 +1,4 @@
-import { DAY, SECOND, daysFromCivil } from './calendar';
+import { DAY, SECOND, daysFromCivil } from './calendar.js';
 
 /**
  * Offsets are sampled this far apart, and a change between two samples is found by bisection. Two

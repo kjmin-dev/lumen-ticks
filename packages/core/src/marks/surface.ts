@@ -1,5 +1,5 @@
-import { trackCanvas } from '../shared/canvas-budget';
-import { type PixelBox, emptyBox } from './render';
+import { trackCanvas } from '../shared/canvas-budget.js';
+import { type PixelBox, emptyBox } from './render.js';
 
 /**
  * The pixels of one heatmap or scatter series: a buffer the size of the pane that the series is

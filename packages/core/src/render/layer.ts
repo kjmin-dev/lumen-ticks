@@ -1,4 +1,4 @@
-import { trackCanvas } from '../shared/canvas-budget';
+import { trackCanvas } from '../shared/canvas-budget.js';
 
 /** One canvas of the chart, positioned in CSS pixels and backed by a bitmap in device pixels. */
 export class Layer {

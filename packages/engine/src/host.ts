@@ -1,5 +1,5 @@
-import { EngineCore } from './core';
-import { type Command, type EngineEvent, type HostMessage, type ReadyMessage, transferables } from './protocol';
+import { EngineCore } from './core.js';
+import { type Command, type EngineEvent, type HostMessage, type ReadyMessage, transferables } from './protocol.js';
 
 /** The part of a worker global scope the engine host needs. */
 export interface EngineScope {

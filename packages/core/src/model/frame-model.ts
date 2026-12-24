@@ -1,15 +1,15 @@
-import type { DataFlow } from '../data/data-flow';
-import type { LevelWindow, WindowCache } from '../data/window-cache';
-import type { HistogramOptions } from '../options';
-import type { PriceAxes, PriceAxis } from '../price-axes';
-import type { ChartLayout } from '../render/layout';
-import type { Series } from '../series';
-import type { ChartSettings } from '../settings';
-import { type Geometry, placeElements } from '../views/series-view';
-import type { TimeDisplay } from './time-display';
-import type { TimeIndex } from './time-index';
-import type { TimeScale } from './time-scale';
-import { TimeTicks } from './time-ticks';
+import type { DataFlow } from '../data/data-flow.js';
+import type { LevelWindow, WindowCache } from '../data/window-cache.js';
+import type { HistogramOptions } from '../options.js';
+import type { PriceAxes, PriceAxis } from '../price-axes.js';
+import type { ChartLayout } from '../render/layout.js';
+import type { Series } from '../series.js';
+import type { ChartSettings } from '../settings.js';
+import { type Geometry, placeElements } from '../views/series-view.js';
+import type { TimeDisplay } from './time-display.js';
+import type { TimeIndex } from './time-index.js';
+import type { TimeScale } from './time-scale.js';
+import { TimeTicks } from './time-ticks.js';
 
 /**
  * What a frame draws, computed from the time scale and the window cache: the rows in view and

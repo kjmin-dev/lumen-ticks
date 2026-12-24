@@ -1,4 +1,4 @@
-import { DEFAULT_PRICE_SCALE_ID, type LineStyle } from '../options';
+import { DEFAULT_PRICE_SCALE_ID, type LineStyle } from '../options.js';
 
 /** The built-in drawing tools. */
 export type DrawingType =

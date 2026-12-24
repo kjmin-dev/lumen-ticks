@@ -1,4 +1,4 @@
-import { HeatmapStore } from './heatmap-store';
+import { HeatmapStore } from './heatmap-store.js';
 import type {
 	MarksTimeline,
 	MarksChange,
@@ -10,8 +10,8 @@ import type {
 	MarksRestoreResult,
 	MarksStore,
 	MarksUpdate,
-} from './protocol';
-import { ScatterStore } from './scatter-store';
+} from './protocol.js';
+import { ScatterStore } from './scatter-store.js';
 
 /** The window of a series the client was sent last: appends that change rows of it are patched in. */
 interface Subscription {

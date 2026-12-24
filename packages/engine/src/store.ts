@@ -1,4 +1,4 @@
-import { CHUNK_SHIFT, type Chunk, type ChunkSummary, TIME, createChunk } from './chunk';
+import { CHUNK_SHIFT, type Chunk, type ChunkSummary, TIME, createChunk } from './chunk.js';
 
 /** Below this many rows, columns are copied element by element: a typed-array view would cost more. */
 const SMALL_COPY = 32;

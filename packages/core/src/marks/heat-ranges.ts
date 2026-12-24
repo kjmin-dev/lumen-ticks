@@ -1,5 +1,5 @@
-import type { MarkFrame } from './backend';
-import { heatGeometry, HeatmapScratch } from './render';
+import type { MarkFrame } from './backend.js';
+import { heatGeometry, HeatmapScratch } from './render.js';
 
 /**
  * What each device pixel of a heatmap reads, for the GPU renderers: for pixel column `x`, the held

@@ -1,8 +1,8 @@
-import type { ChartIndicators } from '../indicators';
-import type { ChartMarks } from '../marks/chart-marks';
-import type { FrameModel } from '../model/frame-model';
-import type { TimeDisplay } from '../model/time-display';
-import type { Series } from '../series';
+import type { ChartIndicators } from '../indicators.js';
+import type { ChartMarks } from '../marks/chart-marks.js';
+import type { FrameModel } from '../model/frame-model.js';
+import type { TimeDisplay } from '../model/time-display.js';
+import type { Series } from '../series.js';
 
 function price(series: Series, value: number) {
 	const { minMove, precision } = series.seriesOptions;

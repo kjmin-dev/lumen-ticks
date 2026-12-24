@@ -1,14 +1,14 @@
-import type { PanePrimitives } from './drawings/pane-primitives';
-import { type ChartIndicators, type Indicator, outputSeriesDefaults } from './indicators';
-import type { FrameModel } from './model/frame-model';
-import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from './model/invalidation';
-import { TimeDisplay } from './model/time-display';
-import type { TimeIndex } from './model/time-index';
-import type { TimeScale } from './model/time-scale';
-import { type ChartOptions, type DeepPartial, mergeOptions, resolveOptions, shallowEqual } from './options';
-import type { PriceAxes } from './price-axes';
-import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType } from './series';
-import type { ChartSettings } from './settings';
+import type { PanePrimitives } from './drawings/pane-primitives.js';
+import { type ChartIndicators, type Indicator, outputSeriesDefaults } from './indicators.js';
+import type { FrameModel } from './model/frame-model.js';
+import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from './model/invalidation.js';
+import { TimeDisplay } from './model/time-display.js';
+import type { TimeIndex } from './model/time-index.js';
+import type { TimeScale } from './model/time-scale.js';
+import { type ChartOptions, type DeepPartial, mergeOptions, resolveOptions, shallowEqual } from './options.js';
+import type { PriceAxes } from './price-axes.js';
+import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType } from './series.js';
+import type { ChartSettings } from './settings.js';
 import {
 	CHART_STATE_VERSION,
 	type ChartState,
@@ -20,9 +20,9 @@ import {
 	type ViewState,
 	chartStateOptions,
 	planRestore,
-} from './state';
+} from './state.js';
 
-import type { HeatmapSeriesApi, ScatterSeriesApi } from './marks/series';
+import type { HeatmapSeriesApi, ScatterSeriesApi } from './marks/series.js';
 
 /** What saving and restoring a state needs from the chart. */
 export interface StateHost {

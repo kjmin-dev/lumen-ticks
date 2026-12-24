@@ -1,7 +1,7 @@
-export type { ChartKeyBindings, ChartKeyboardAction } from './input/chart-key-bindings';
-export type { ChartApi, ChartError, ChartPointerEvent, LogicalRange, SeriesValue, TimeScaleApi } from './api';
-export { createChart } from './chart';
-export type { LineColumns, LinePoint, OhlcBar, OhlcColumns } from './data/input';
+export type { ChartKeyBindings, ChartKeyboardAction } from './input/chart-key-bindings.js';
+export type { ChartApi, ChartError, ChartPointerEvent, LogicalRange, SeriesValue, TimeScaleApi } from './api.js';
+export { createChart } from './chart.js';
+export type { LineColumns, LinePoint, OhlcBar, OhlcColumns } from './data/input.js';
 export {
 	DRAWING_STATE_VERSION,
 	DRAWING_TYPES,
@@ -15,7 +15,7 @@ export {
 	type DrawingType,
 	type DrawingsApi,
 	POINT_COUNTS,
-} from './drawings/types';
+} from './drawings/types.js';
 export type {
 	IndicatorApi,
 	IndicatorInput,
@@ -23,7 +23,7 @@ export type {
 	IndicatorOutputApi,
 	IndicatorOutputOptions,
 	SourceColumn,
-} from './indicators';
+} from './indicators.js';
 export {
 	type CandlestickOptions,
 	type ChartOptions,
@@ -49,8 +49,8 @@ export {
 	type TimeScaleOptions,
 	type WatermarkOptions,
 	themes,
-} from './options';
-export type { PriceRange, PriceScaleApi } from './price-axes';
+} from './options.js';
+export type { PriceRange, PriceScaleApi } from './price-axes.js';
 export type {
 	Datafeed,
 	DatafeedRequest,
@@ -60,7 +60,7 @@ export type {
 	SeriesTypes,
 	SetDataOptions,
 	TimeRange,
-} from './series';
+} from './series.js';
 export {
 	type AutoscaleRange,
 	type DrawTarget,
@@ -73,15 +73,15 @@ export {
 	type PrimitiveZOrder,
 	type SeriesItems,
 	type SeriesRenderer,
-} from './primitives';
-export type { MarkRenderer, MarkRendererStatus, MarkRendererReason } from './marks/backend';
-export type { HeatmapColumn, HeatmapData, ScatterColumns, ScatterData, ScatterPoint } from './marks/input';
-export type { HeatmapOptions, MarkSeriesOptionsCommon, MarkSeriesType, ScatterOptions } from './marks/options';
-export { PALETTES, type Palette } from './marks/palette';
-export type { HeatmapSeriesApi, MarkSeriesApi, ScatterHit, ScatterSeriesApi } from './marks/series';
-export type { MarksDatafeed, MarksDatafeedRequest } from './marks/fetches';
-export type { MarkSeriesState } from './marks/state';
-export { getCanvasBudget, setCanvasBudget } from './shared/canvas-budget';
+} from './primitives.js';
+export type { MarkRenderer, MarkRendererStatus, MarkRendererReason } from './marks/backend.js';
+export type { HeatmapColumn, HeatmapData, ScatterColumns, ScatterData, ScatterPoint } from './marks/input.js';
+export type { HeatmapOptions, MarkSeriesOptionsCommon, MarkSeriesType, ScatterOptions } from './marks/options.js';
+export { PALETTES, type Palette } from './marks/palette.js';
+export type { HeatmapSeriesApi, MarkSeriesApi, ScatterHit, ScatterSeriesApi } from './marks/series.js';
+export type { MarksDatafeed, MarksDatafeedRequest } from './marks/fetches.js';
+export type { MarkSeriesState } from './marks/state.js';
+export { getCanvasBudget, setCanvasBudget } from './shared/canvas-budget.js';
 export {
 	CHART_STATE_VERSION,
 	type ChartState,
@@ -93,10 +93,10 @@ export {
 	type SeriesReference,
 	type SeriesState,
 	type ViewState,
-} from './state';
-export type { SessionInfo, SessionKind, SessionSchedule, TradingSession } from './model/sessions';
-export type { TickMarkFormatter, TickMarkKind, TimeFormatter } from './model/time-format';
-export type { BarIndex, Coordinate, Logical, Nominal } from './types';
+} from './state.js';
+export type { SessionInfo, SessionKind, SessionSchedule, TradingSession } from './model/sessions.js';
+export type { TickMarkFormatter, TickMarkKind, TimeFormatter } from './model/time-format.js';
+export type { BarIndex, Coordinate, Logical, Nominal } from './types.js';
 export {
 	type IndicatorDefinition,
 	type IndicatorInfo,

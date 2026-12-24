@@ -1,4 +1,4 @@
-import type { Series } from '../series';
+import type { Series } from '../series.js';
 
 /** What the magnet snapped the crosshair to: a series, its value, and the device row of the value. */
 export interface MagnetSnap {

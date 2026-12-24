@@ -1,18 +1,18 @@
-import { clipPricePane } from './chrome';
-import type { Crosshair } from '../model/crosshair';
-import { HeatmapSeries } from '../marks/series';
-import type { PanePrimitives } from '../drawings/pane-primitives';
-import type { FrameModel } from '../model/frame-model';
-import type { TimeDisplay } from '../model/time-display';
-import type { CandlestickOptions, ChartOptions, HistogramOptions, LineOptions } from '../options';
-import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes';
-import type { Series } from '../series';
-import type { ChartSettings } from '../settings';
-import { type Geometry, candleWidths } from '../views/series-view';
-import { dashPattern, drawGrid, deviceThickness } from './chrome';
-import type { ChartLayout } from './layout';
-import { drawCandles, drawHistogram, drawLine } from './series';
-import { drawExtendedHours, drawSessionBreaks } from './sessions';
+import { clipPricePane } from './chrome.js';
+import type { Crosshair } from '../model/crosshair.js';
+import { HeatmapSeries } from '../marks/series.js';
+import type { PanePrimitives } from '../drawings/pane-primitives.js';
+import type { FrameModel } from '../model/frame-model.js';
+import type { TimeDisplay } from '../model/time-display.js';
+import type { CandlestickOptions, ChartOptions, HistogramOptions, LineOptions } from '../options.js';
+import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes.js';
+import type { Series } from '../series.js';
+import type { ChartSettings } from '../settings.js';
+import { type Geometry, candleWidths } from '../views/series-view.js';
+import { dashPattern, drawGrid, deviceThickness } from './chrome.js';
+import type { ChartLayout } from './layout.js';
+import { drawCandles, drawHistogram, drawLine } from './series.js';
+import { drawExtendedHours, drawSessionBreaks } from './sessions.js';
 
 /**
  * Draws the series layer: background, session shading, grid, watermark, primitives below the series,

@@ -1,4 +1,4 @@
-import { PALETTE_SIZE, packColor, unpackColor } from './palette';
+import { PALETTE_SIZE, packColor, unpackColor } from './palette.js';
 
 /**
  * How the Canvas 2D of a document premultiplies the pixels `putImageData` hands it: `table[a * 256 +

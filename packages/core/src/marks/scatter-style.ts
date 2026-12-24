@@ -1,5 +1,5 @@
-import type { ScatterOptions } from './options';
-import { PALETTE_SIZE, type ValueMapping, paletteIndex } from './palette';
+import type { ScatterOptions } from './options.js';
+import { PALETTE_SIZE, type ValueMapping, paletteIndex } from './palette.js';
 import {
 	type CellRect,
 	type DensitySlots,
@@ -8,9 +8,9 @@ import {
 	type StampCache,
 	pointPixels,
 	scatterCellRect,
-} from './render';
-import type { TimeMap } from './time-map';
-import type { MarksWindow } from './window';
+} from './render.js';
+import type { TimeMap } from './time-map.js';
+import type { MarksWindow } from './window.js';
 
 /**
  * What the scatter's sizes and densities need beyond drawing: the palette entry of a density, the
