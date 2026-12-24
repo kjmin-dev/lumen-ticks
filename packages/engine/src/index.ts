@@ -18,7 +18,8 @@ export {
 } from './chunk';
 export { EngineClient, type EngineOptions, createEngine } from './client';
 export { EngineCore } from './core';
-export { type EngineScope, type EngineTransport, LocalTransport, WorkerTransport, attachEngineHost } from './host';
+export { type EngineScope, attachEngineHost } from './host';
+export { LocalTransport } from './local';
 export {
 	type WorkerConfig,
 	type WorkerConstructor,
@@ -116,6 +117,7 @@ export {
 	aggregate,
 } from './pyramid';
 export { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store';
+export { type EngineTransport, WorkerTransport } from './transport';
 export { MarksEngine, type MarksOutcome } from './marks/engine';
 export { MARK_COLUMNS, MARK_COLUMNS_OF, type MarkColumn } from './marks/protocol';
 export { HEATMAP_LEVEL_COLUMNS, HeatmapStore } from './marks/heatmap-store';

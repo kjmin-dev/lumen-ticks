@@ -1,7 +1,7 @@
 import { resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { type EngineClient, type EngineEvent, LocalTransport, createEngine } from '@lumen-ticks/engine';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeWorker } from './fake-worker';
 import { ohlcv } from './helpers';
 
@@ -194,6 +194,127 @@ describe('EngineClient with a worker', () => {
 		expect(engine.mode).toBe('local');
 		expect(events.length).toBe(1);
 		engine.destroy();
+	});
+});
+
+describe('the code of the engine for the calling thread', () => {
+	/** What each request for the module gets, in order; the last entry goes for all later ones too. */
+	let answers: ('ok' | 'fail')[] = [];
+	let requests = 0;
+
+	beforeEach(() => {
+		requests = 0;
+		vi.doMock('../src/local', async original => {
+			if (answers[Math.min(requests++, answers.length - 1)] === 'fail') {
+				throw new Error('offline');
+			}
+			return await original();
+		});
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	});
+
+	afterEach(() => {
+		vi.doUnmock('../src/local');
+	});
+
+	/** Resolves once request `count` has failed and the next one is a timer away. */
+	const failed = (count: number): Promise<void> =>
+		vi.waitFor(() => expect([requests, vi.getTimerCount()]).toEqual([count, 1]), WAIT);
+
+	it('is loaded by the first engine that runs there, and commands wait for it', async () => {
+		answers = ['ok'];
+		const engine = createEngine({ worker: false });
+		const events = collect(engine);
+		// Where the engine runs is known before its code is there.
+		expect(engine.mode).toBe('local');
+		const series = engine.addSeries('ohlcv');
+		const data = ohlcv(50);
+		engine.setData(series, data, 50);
+		engine.tick(series, 50 * 60_000, 1, 2, 0, 1, 5);
+		expect(engine.pending).toBe(3);
+		await engine.whenIdle();
+		expect(requests).toBe(1);
+		expect(events.map(event => event.ack)).toEqual([1, 2, 3]);
+		expect(events[2]!.end).toBe(51);
+		engine.destroy();
+	});
+
+	it('is not loaded while a worker runs the engine', async () => {
+		answers = ['ok'];
+		vi.stubGlobal('Worker', FakeWorker);
+		const engine = createEngine({ worker: () => new FakeWorker() as unknown as Worker });
+		engine.addSeries('line');
+		await engine.whenIdle();
+		expect(engine.mode).toBe('worker');
+		expect(requests).toBe(0);
+		engine.destroy();
+	});
+
+	it('is asked for again when it did not arrive, and no command is lost', async () => {
+		answers = ['fail', 'fail', 'ok'];
+		vi.stubGlobal('Worker', FakeWorker);
+		FakeWorker.behavior = 'error';
+		const engine = createEngine({ worker: () => new FakeWorker() as unknown as Worker });
+		const lost = vi.fn<(message: string, cause: unknown) => void>();
+		engine.onlost = lost;
+		const events = collect(engine);
+		const series = engine.addSeries('ohlcv');
+		engine.setData(series, ohlcv(50), 50);
+		await failed(1);
+		engine.tick(series, 50 * 60_000, 1, 2, 0, 1, 5);
+		vi.advanceTimersByTime(1000);
+		await failed(2);
+		vi.advanceTimersByTime(4000);
+		await engine.whenIdle();
+		expect(requests).toBe(3);
+		expect(events.map(event => event.ack)).toEqual([1, 2, 3]);
+		expect(events[2]!.end).toBe(51);
+		expect(lost).not.toHaveBeenCalled();
+		engine.destroy();
+	});
+
+	it('stops the engine when it never arrives', async () => {
+		answers = ['fail'];
+		const engine = createEngine({ worker: false });
+		const lost = vi.fn<(message: string, cause: unknown) => void>();
+		engine.onlost = lost;
+		const events = collect(engine);
+		const series = engine.addSeries('line');
+		await failed(1);
+		vi.advanceTimersByTime(1000);
+		await failed(2);
+		expect(lost).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(4000);
+		await engine.whenIdle();
+		expect(requests).toBe(3);
+		expect(lost).toHaveBeenCalledTimes(1);
+		expect(lost.mock.calls[0]![0]).toMatch(/^The data engine could not be loaded: /);
+		expect(lost.mock.calls[0]![1]).toBeInstanceOf(Error);
+		expect(engine.lost).toBe(true);
+		expect(engine.setData(series, new Float64Array([1, 2]), 1)).toBe(-1);
+		expect(engine.pending).toBe(0);
+		expect(events).toEqual([]);
+		engine.destroy();
+	});
+
+	it('is not asked for again by an engine destroyed meanwhile', async () => {
+		answers = ['fail'];
+		const waiting = createEngine({ worker: false });
+		waiting.addSeries('line');
+		await failed(1);
+		waiting.destroy();
+		expect(vi.getTimerCount()).toBe(0);
+
+		// Destroyed while the request is under way.
+		const loading = createEngine({ worker: false });
+		const lost = vi.fn<(message: string, cause: unknown) => void>();
+		loading.onlost = lost;
+		loading.addSeries('line');
+		loading.destroy();
+		await vi.waitFor(() => expect(requests).toBe(2), WAIT);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(requests).toBe(2);
+		expect(lost).not.toHaveBeenCalled();
 	});
 });
 
