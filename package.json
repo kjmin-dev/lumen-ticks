@@ -40,22 +40,22 @@
 		"release:publish": "node scripts/release.ts publish"
 	},
 	"devDependencies": {
-		"@changesets/cli": "^3.0.3",
-		"@types/node": "^26.6.6",
-		"@types/react": "^19.3.0",
+		"@changesets/cli": "^3.1.0",
+		"@types/node": "^26.6.11",
+		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
 		"happy-dom": "^21.0.4",
-		"oxfmt": "^0.78.0",
-		"oxlint": "^1.93.0",
+		"oxfmt": "^0.82.0",
+		"oxlint": "^1.97.0",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
-		"solid-js": "^1.9.19",
-		"svelte": "^5.57.3",
+		"solid-js": "^1.9.20",
+		"svelte": "^5.60.2",
 		"tsrs": "0.25.0-ts7.1.0-beta",
 		"typescript": "^7.0.2",
-		"vite": "^8.3.8",
-		"vitest": "^5.1.0",
-		"vue": "^3.5.45"
+		"vite": "^8.4.2",
+		"vitest": "^5.1.2",
+		"vue": "^3.5.47"
 	},
 	"engines": {
 		"node": ">=20"

@@ -18,9 +18,13 @@ export const LumenChart = forwardRef<ChartApi | null, LumenChartProps>(function 
 	const { options, className, style } = props;
 	// The latest options, read when the chart is created; changes after that go through applyOptions.
 	const latestOptions = useRef(options);
-	latestOptions.current = options;
 	// The options the current chart was created with, so they are not applied to it a second time.
 	const createdWith = useRef<DeepPartial<ChartOptions> | undefined>(undefined);
+
+	// Before the effect that creates the chart, which reads it: effects run in order.
+	useEffect(() => {
+		latestOptions.current = options;
+	}, [options]);
 
 	useEffect(() => {
 		if (container.current === null) {
@@ -47,6 +51,8 @@ export const LumenChart = forwardRef<ChartApi | null, LumenChartProps>(function 
 
 	useImperativeHandle<ChartApi | null, ChartApi | null>(ref, () => chart, [chart]);
 
+	// createElement hands the ref to React, as `ref={container}` in JSX does; nothing reads it here.
+	// oxlint-disable-next-line react/refs
 	return createElement('div', { ref: container, className, style });
 });
 
