@@ -1,10 +1,10 @@
-import type { Invalidation } from '../model/invalidation';
-import { INVALIDATE_FULL } from '../model/invalidation';
-import type { TimeScale } from '../model/time-scale';
-import type { PriceAxis } from '../price-axes';
-import type { ChartSettings } from '../settings';
-import { observeSize, unobserveSize } from '../shared/observers';
-import { Layer } from './layer';
+import type { Invalidation } from '../model/invalidation.js';
+import { INVALIDATE_FULL } from '../model/invalidation.js';
+import type { TimeScale } from '../model/time-scale.js';
+import type { PriceAxis } from '../price-axes.js';
+import type { ChartSettings } from '../settings.js';
+import { observeSize, unobserveSize } from '../shared/observers.js';
+import { Layer } from './layer.js';
 
 /** What the layout needs from the chart. */
 export interface LayoutHost {

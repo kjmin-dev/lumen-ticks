@@ -1,6 +1,6 @@
-import type { GpuBackend, GpuLease, MarkRendererReason } from '../backend';
-import { GpuMarkBackend } from './renderer';
-import { columnShader, heatShader, heatSlotsShader, tileShader, wideColumnShader } from './shaders';
+import type { GpuBackend, GpuLease, MarkRendererReason } from '../backend.js';
+import { GpuMarkBackend } from './renderer.js';
+import { columnShader, heatShader, heatSlotsShader, tileShader, wideColumnShader } from './shaders.js';
 
 export type MarkTextureFormat = 'bgra8unorm' | 'rgba8unorm';
 export type GpuPath = 'heatmap' | 'scatter-tiles' | 'scatter-columns';

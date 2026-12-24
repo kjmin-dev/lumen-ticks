@@ -1,5 +1,5 @@
-import { canvasFits, trackCanvas } from '../../shared/canvas-budget';
-import { Premultiplier } from '../premultiply';
+import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
+import { Premultiplier } from '../premultiply.js';
 import {
 	densityColorFragment,
 	densityFragment,
@@ -9,7 +9,7 @@ import {
 	reduceFragment,
 	scatterFragment,
 	scatterVertex,
-} from './shaders';
+} from './shaders.js';
 
 /**
  * The programs: a scatter, its densities summed, their largest found tile by tile, and colored; a

@@ -1,17 +1,17 @@
-import type { AxisTarget } from './input/interaction';
-import { INVALIDATE_LIGHT, type Invalidation } from './model/invalidation';
-import { PriceScale } from './model/price-scale';
+import type { AxisTarget } from './input/interaction.js';
+import { INVALIDATE_LIGHT, type Invalidation } from './model/invalidation.js';
+import { PriceScale } from './model/price-scale.js';
 import {
 	type ChartOptions,
 	DEFAULT_PRICE_SCALE_ID,
 	type DeepPartial,
 	type PriceScaleOptions,
 	overlayScaleOptions,
-} from './options';
-import type { Layer } from './render/layer';
-import type { ChartLayout } from './render/layout';
-import type { ChartSettings } from './settings';
-import type { Series } from './series';
+} from './options.js';
+import type { Layer } from './render/layer.js';
+import type { ChartLayout } from './render/layout.js';
+import type { ChartSettings } from './settings.js';
+import type { Series } from './series.js';
 
 /** A range of values of a price scale, `from` below `to`. */
 export interface PriceRange {

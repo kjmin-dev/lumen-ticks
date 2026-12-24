@@ -77,6 +77,7 @@ Running `pnpm version-packages` by hand costs one command. Publishing still runs
   - a missing or differing license copy, or a missing README
   - files other than `dist/`, `src/` and the docs
   - export targets that do not exist
+  - a package Node cannot import by its name, which webpack and Rspack could not resolve either
   - source maps whose sources are not in the package
   - `workspace:` ranges left in the manifest
   - differing versions across the packages

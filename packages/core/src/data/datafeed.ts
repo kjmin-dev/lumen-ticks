@@ -1,6 +1,6 @@
 import type { EngineClient, EngineEvent, FetchRequest } from '@lumen-ticks/engine';
-import type { Series } from '../series';
-import type { WindowCache } from './window-cache';
+import type { Series } from '../series.js';
+import type { WindowCache } from './window-cache.js';
 
 /** A datafeed request: in flight, or waiting out the pause after a failure (`timer`). */
 interface Fetch {

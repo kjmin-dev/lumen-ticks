@@ -1,6 +1,6 @@
-import type { MarksChange, MarksData, MarksKind, MarksRequest, MarksTimeline, MarksUpdate } from './marks/protocol';
-import { type EngineTransport, LocalTransport } from './host';
-import { type WorkerOption, connectEngineWorker } from './pool';
+import type { MarksChange, MarksData, MarksKind, MarksRequest, MarksTimeline, MarksUpdate } from './marks/protocol.js';
+import { type EngineTransport, LocalTransport } from './host.js';
+import { type WorkerOption, connectEngineWorker } from './pool.js';
 import {
 	type Command,
 	type EngineEvent,
@@ -8,7 +8,7 @@ import {
 	type SeriesKind,
 	TICK_STRIDE,
 	packPatches,
-} from './protocol';
+} from './protocol.js';
 
 export interface EngineOptions {
 	/**

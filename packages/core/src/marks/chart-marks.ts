@@ -1,15 +1,15 @@
-import type { MarkRenderer } from './backend';
+import type { MarkRenderer } from './backend.js';
 import type { EngineClient, MarksTimeline, MarksUpdate } from '@lumen-ticks/engine';
-import type { PanePrimitives } from '../drawings/pane-primitives';
-import type { FrameModel } from '../model/frame-model';
-import type { TimeScale } from '../model/time-scale';
-import type { PriceAxes, PriceAxis } from '../price-axes';
-import type { ChartLayout } from '../render/layout';
-import type { AnyMarkOptions, HeatmapOptions, MarkSeriesType, ScatterOptions } from './options';
-import { HeatmapSeries, type MarkSeries, type MarkSeriesHost, ScatterSeries, checkOptions } from './series';
-import type { MarkSeriesPlan, MarkSeriesState } from './state';
-import { type MarksDatafeed, MarkFetches } from './fetches';
-import { TimeMap } from './time-map';
+import type { PanePrimitives } from '../drawings/pane-primitives.js';
+import type { FrameModel } from '../model/frame-model.js';
+import type { TimeScale } from '../model/time-scale.js';
+import type { PriceAxes, PriceAxis } from '../price-axes.js';
+import type { ChartLayout } from '../render/layout.js';
+import type { AnyMarkOptions, HeatmapOptions, MarkSeriesType, ScatterOptions } from './options.js';
+import { HeatmapSeries, type MarkSeries, type MarkSeriesHost, ScatterSeries, checkOptions } from './series.js';
+import type { MarkSeriesPlan, MarkSeriesState } from './state.js';
+import { type MarksDatafeed, MarkFetches } from './fetches.js';
+import { TimeMap } from './time-map.js';
 
 /** What the marks need from the chart. */
 export interface ChartMarksHost {

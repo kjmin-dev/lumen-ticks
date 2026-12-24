@@ -8,8 +8,8 @@ import {
 	type MarksSelection,
 	type MarksStore,
 	type MarksUpdate,
-} from './protocol';
-import { Checksum, MARKS_SUMMARY_BYTES } from './summary';
+} from './protocol.js';
+import { Checksum, MARKS_SUMMARY_BYTES } from './summary.js';
 
 /** Rows per chunk of a scatter column store. */
 export const SCATTER_CHUNK_SHIFT = 16;

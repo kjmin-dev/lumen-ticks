@@ -1,9 +1,9 @@
-import { HeatRanges, HeatPan } from './heat-ranges';
+import { HeatRanges, HeatPan } from './heat-ranges.js';
 import type { EngineClient, HeatmapColumns, MarksData, MarksTimeline, MarksUpdate } from '@lumen-ticks/engine';
-import type { MarksDatafeed } from './fetches';
-import { DEFAULT_PRICE_SCALE_ID, definedOnly } from '../options';
-import type { PriceAxis, PriceScaleApi } from '../price-axes';
-import type { DrawTarget, PanePrimitive, PrimitiveHost, PrimitiveZOrder } from '../primitives';
+import type { MarksDatafeed } from './fetches.js';
+import { DEFAULT_PRICE_SCALE_ID, definedOnly } from '../options.js';
+import type { PriceAxis, PriceScaleApi } from '../price-axes.js';
+import type { DrawTarget, PanePrimitive, PrimitiveHost, PrimitiveZOrder } from '../primitives.js';
 import {
 	type HeatmapColumn,
 	type HeatmapData,
@@ -14,15 +14,15 @@ import {
 	packHeatmapColumn,
 	packScatter,
 	packScatterPoint,
-} from './input';
+} from './input.js';
 import {
 	type AnyMarkOptions,
 	type HeatmapOptions,
 	type MarkSeriesType,
 	type ScatterOptions,
 	defaultMarkOptions,
-} from './options';
-import { type ValueMapping, buildPalette, parseColor, setValueMapping } from './palette';
+} from './options.js';
+import { type ValueMapping, buildPalette, parseColor, setValueMapping } from './palette.js';
 import {
 	HeatmapScratch,
 	type PixelBox,
@@ -47,9 +47,9 @@ import {
 	quantize,
 	scatterCellArea,
 	slotColors,
-} from './render';
-import { DensityScale, SizeExtent, exactDensities, hitScatter, hitScatterCells } from './scatter-style';
-import { CanvasMarkBackend } from './canvas-backend';
+} from './render.js';
+import { DensityScale, SizeExtent, exactDensities, hitScatter, hitScatterCells } from './scatter-style.js';
+import { CanvasMarkBackend } from './canvas-backend.js';
 import {
 	type HeatSlots,
 	MarkGpuClient,
@@ -57,10 +57,10 @@ import {
 	type MarkRenderer,
 	type MarkRendererStatus,
 	type MarkRendererReason,
-} from './backend';
-import { GlMarkClient } from './gl/renderer';
-import type { TimeMap } from './time-map';
-import { MarksWindow } from './window';
+} from './backend.js';
+import { GlMarkClient } from './gl/renderer.js';
+import type { TimeMap } from './time-map.js';
+import { MarksWindow } from './window.js';
 
 /**
  * Draws a heatmap's automatic value range must stay the same before its GPU renderer draws from

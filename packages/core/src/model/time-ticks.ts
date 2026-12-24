@@ -9,12 +9,12 @@ import {
 	civilYear,
 	daysFromCivil,
 	daysInMonth,
-} from './calendar';
-import type { SessionCalendar } from './sessions';
-import { TimeFormat, WEIGHT_DAY, WEIGHT_MONTH, WEIGHT_SESSION, WEIGHT_TIME, WEIGHT_YEAR } from './time-format';
-import { type TimeZone, timeZone } from './time-zone';
+} from './calendar.js';
+import type { SessionCalendar } from './sessions.js';
+import { TimeFormat, WEIGHT_DAY, WEIGHT_MONTH, WEIGHT_SESSION, WEIGHT_TIME, WEIGHT_YEAR } from './time-format.js';
+import { type TimeZone, timeZone } from './time-zone.js';
 
-export { WEIGHT_DAY, WEIGHT_MONTH, WEIGHT_SESSION, WEIGHT_TIME, WEIGHT_YEAR, formatDateTime } from './time-format';
+export { WEIGHT_DAY, WEIGHT_MONTH, WEIGHT_SESSION, WEIGHT_TIME, WEIGHT_YEAR, formatDateTime } from './time-format.js';
 
 const UNIFORM = 0;
 const DAYS = 1;

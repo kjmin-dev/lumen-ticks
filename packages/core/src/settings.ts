@@ -1,5 +1,5 @@
-import { type ChartOptions, type DeepPartial, resolveOptions } from './options';
-import { type ColorSchemeWatch, watchColorScheme } from './shared/media';
+import { type ChartOptions, type DeepPartial, resolveOptions } from './options.js';
+import { type ColorSchemeWatch, watchColorScheme } from './shared/media.js';
 
 /**
  * The options of a chart: what the application applied, and what that resolves to with the defaults

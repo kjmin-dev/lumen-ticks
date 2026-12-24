@@ -1,7 +1,7 @@
-import { clipPricePane } from './chrome';
-import type { LevelWindow } from '../data/window-cache';
-import type { PriceScale } from '../model/price-scale';
-import type { TimeIndex } from '../model/time-index';
+import { clipPricePane } from './chrome.js';
+import type { LevelWindow } from '../data/window-cache.js';
+import type { PriceScale } from '../model/price-scale.js';
+import type { TimeIndex } from '../model/time-index.js';
 import {
 	type DrawTarget,
 	HIT_NONE,
@@ -10,7 +10,7 @@ import {
 	type PrimitiveBounds,
 	type PrimitiveHost,
 	type PrimitiveZOrder,
-} from '../primitives';
+} from '../primitives.js';
 
 /**
  * What drawings and primitives need of a price scale: the mapping between prices and pane rows, and

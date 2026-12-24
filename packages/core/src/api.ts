@@ -1,16 +1,16 @@
 import type { IndicatorInfo } from '@lumen-ticks/engine';
-import type { DrawingsApi } from './drawings/types';
-import type { IndicatorApi, IndicatorOptions, IndicatorOutputApi } from './indicators';
-import type { SessionInfo } from './model/sessions';
-import type { ChartOptions, DeepPartial } from './options';
-import type { PriceScaleApi } from './price-axes';
-import type { PanePrimitive } from './primitives';
-import type { SeriesApi, SeriesCreateOptions, SeriesType, TimeRange } from './series';
-import type { HeatmapOptions, ScatterOptions } from './marks/options';
-import type { MarksDatafeed } from './marks/fetches';
-import type { HeatmapData, ScatterData } from './marks/input';
-import type { HeatmapSeriesApi, MarkSeriesApi, ScatterSeriesApi } from './marks/series';
-import type { ChartState, ChartStateSelection } from './state';
+import type { DrawingsApi } from './drawings/types.js';
+import type { IndicatorApi, IndicatorOptions, IndicatorOutputApi } from './indicators.js';
+import type { SessionInfo } from './model/sessions.js';
+import type { ChartOptions, DeepPartial } from './options.js';
+import type { PriceScaleApi } from './price-axes.js';
+import type { PanePrimitive } from './primitives.js';
+import type { SeriesApi, SeriesCreateOptions, SeriesType, TimeRange } from './series.js';
+import type { HeatmapOptions, ScatterOptions } from './marks/options.js';
+import type { MarksDatafeed } from './marks/fetches.js';
+import type { HeatmapData, ScatterData } from './marks/input.js';
+import type { HeatmapSeriesApi, MarkSeriesApi, ScatterSeriesApi } from './marks/series.js';
+import type { ChartState, ChartStateSelection } from './state.js';
 
 /** A range of logical positions: bar `i` covers `[i - 0.5, i + 0.5)`. */
 /**

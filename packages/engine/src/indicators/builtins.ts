@@ -1,4 +1,4 @@
-import type { IndicatorDefinition, IndicatorParam } from './definition';
+import type { IndicatorDefinition, IndicatorParam } from './definition.js';
 import {
 	atrKernel,
 	bollingerKernel,
@@ -11,7 +11,7 @@ import {
 	stochasticKernel,
 	vwapKernel,
 	wmaKernel,
-} from './kernels';
+} from './kernels.js';
 
 function period(value: number): IndicatorParam {
 	return { name: 'period', default: value, min: 1, max: 100_000, integer: true };

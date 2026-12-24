@@ -1,4 +1,4 @@
-import { report } from './frame';
+import { report } from './frame.js';
 
 /**
  * The handlers of one event of the public API. A handler that throws is reported as an uncaught

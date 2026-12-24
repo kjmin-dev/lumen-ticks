@@ -1,4 +1,4 @@
-import type { PriceScaleMode } from '../options';
+import type { PriceScaleMode } from '../options.js';
 
 /** Largest share of the pane height the two margins may take together. */
 const MAX_MARGINS = 0.95;

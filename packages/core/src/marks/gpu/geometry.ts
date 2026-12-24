@@ -1,7 +1,7 @@
-import type { MarkFrame } from '../backend';
-import { paletteIndex, type ValueMapping } from '../palette';
-import { slotColors } from '../render';
-import type { ScatterOptions } from '../options';
+import type { MarkFrame } from '../backend.js';
+import { paletteIndex, type ValueMapping } from '../palette.js';
+import { slotColors } from '../render.js';
+import type { ScatterOptions } from '../options.js';
 
 const bits = new Uint32Array(1);
 const scalar = new Float32Array(bits.buffer);

@@ -5,37 +5,37 @@ import type {
 	LogicalRange,
 	MarkSeriesCreateOptions,
 	TimeScaleApi,
-} from './api';
+} from './api.js';
 import type { EngineClient, IndicatorInfo } from '@lumen-ticks/engine';
-import { DataFlow } from './data/data-flow';
-import { DatafeedFetches } from './data/datafeed';
-import { WindowCache } from './data/window-cache';
-import { PanePrimitives } from './drawings/pane-primitives';
-import type { DrawingsApi } from './drawings/types';
-import { ChartIndicators, type IndicatorApi, type IndicatorOptions, type IndicatorOutputApi } from './indicators';
-import { ChartMarks } from './marks/chart-marks';
-import type { HeatmapData, ScatterData } from './marks/input';
-import type { AnyMarkOptions, HeatmapOptions, MarkSeriesType, ScatterOptions } from './marks/options';
-import type { MarksDatafeed } from './marks/fetches';
-import type { HeatmapSeriesApi, MarkSeriesApi, ScatterSeriesApi } from './marks/series';
-import { type MarkSeriesPlan, isMarkType, planMarkSeries } from './marks/state';
-import { ChartReadout } from './input/chart-readout';
-import { ChartAccessibility } from './input/chart-accessibility';
-import { ChartEvents } from './input/chart-events';
-import { type AxisTarget, Interaction, type InteractionHost, type PointerDelegate } from './input/interaction';
+import { DataFlow } from './data/data-flow.js';
+import { DatafeedFetches } from './data/datafeed.js';
+import { WindowCache } from './data/window-cache.js';
+import { PanePrimitives } from './drawings/pane-primitives.js';
+import type { DrawingsApi } from './drawings/types.js';
+import { ChartIndicators, type IndicatorApi, type IndicatorOptions, type IndicatorOutputApi } from './indicators.js';
+import { ChartMarks } from './marks/chart-marks.js';
+import type { HeatmapData, ScatterData } from './marks/input.js';
+import type { AnyMarkOptions, HeatmapOptions, MarkSeriesType, ScatterOptions } from './marks/options.js';
+import type { MarksDatafeed } from './marks/fetches.js';
+import type { HeatmapSeriesApi, MarkSeriesApi, ScatterSeriesApi } from './marks/series.js';
+import { type MarkSeriesPlan, isMarkType, planMarkSeries } from './marks/state.js';
+import { ChartReadout } from './input/chart-readout.js';
+import { ChartAccessibility } from './input/chart-accessibility.js';
+import { ChartEvents } from './input/chart-events.js';
+import { type AxisTarget, Interaction, type InteractionHost, type PointerDelegate } from './input/interaction.js';
 import {
 	INVALIDATE_CURSOR,
 	INVALIDATE_FULL,
 	INVALIDATE_LIGHT,
 	INVALIDATE_NONE,
 	type Invalidation,
-} from './model/invalidation';
-import { Crosshair } from './model/crosshair';
-import { FrameModel } from './model/frame-model';
-import type { SessionInfo } from './model/sessions';
-import { TimeDisplay } from './model/time-display';
-import { TimeIndex } from './model/time-index';
-import { TimeScale } from './model/time-scale';
+} from './model/invalidation.js';
+import { Crosshair } from './model/crosshair.js';
+import { FrameModel } from './model/frame-model.js';
+import type { SessionInfo } from './model/sessions.js';
+import { TimeDisplay } from './model/time-display.js';
+import { TimeIndex } from './model/time-index.js';
+import { TimeScale } from './model/time-scale.js';
 import {
 	type CandlestickOptions,
 	checkMarkRenderer,
@@ -48,21 +48,21 @@ import {
 	optionsEqual,
 	prepareChartKeymap,
 	resolveOptions,
-} from './options';
-import { type PriceAxis, PriceAxes, type PriceAxesHost, type PriceScaleApi } from './price-axes';
-import type { PanePrimitive, PaneView } from './primitives';
-import { AxisRenderer } from './render/axes';
-import { ChartLayout } from './render/layout';
-import { OverlayRenderer } from './render/overlay';
-import { PaneRenderer } from './render/pane';
-import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType, type TimeRange } from './series';
-import { type ChartState, type ChartStateSelection } from './state';
-import { ChartSettings } from './settings';
-import { StateIo } from './state-io';
-import { type FrameClient, cancelFrame, report, requestFrame } from './shared/frame';
-import { Listeners } from './shared/listeners';
-import { watchPixelRatio } from './shared/media';
-import { observeVisibility, unobserveVisibility } from './shared/observers';
+} from './options.js';
+import { type PriceAxis, PriceAxes, type PriceAxesHost, type PriceScaleApi } from './price-axes.js';
+import type { PanePrimitive, PaneView } from './primitives.js';
+import { AxisRenderer } from './render/axes.js';
+import { ChartLayout } from './render/layout.js';
+import { OverlayRenderer } from './render/overlay.js';
+import { PaneRenderer } from './render/pane.js';
+import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType, type TimeRange } from './series.js';
+import { type ChartState, type ChartStateSelection } from './state.js';
+import { ChartSettings } from './settings.js';
+import { StateIo } from './state-io.js';
+import { type FrameClient, cancelFrame, report, requestFrame } from './shared/frame.js';
+import { Listeners } from './shared/listeners.js';
+import { watchPixelRatio } from './shared/media.js';
+import { observeVisibility, unobserveVisibility } from './shared/observers.js';
 
 /**
  * The chart behind `ChartApi`: it owns the parts, wires them to each other, and runs the frame.

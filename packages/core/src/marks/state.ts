@@ -1,5 +1,5 @@
-import { type AnyMarkOptions, type MarkSeriesType, defaultMarkOptions } from './options';
-import { checkOptions } from './series';
+import { type AnyMarkOptions, type MarkSeriesType, defaultMarkOptions } from './options.js';
+import { checkOptions } from './series.js';
 
 /** A heatmap or scatter series in a state: what it is and how it is drawn, without its data. */
 export interface MarkSeriesState {

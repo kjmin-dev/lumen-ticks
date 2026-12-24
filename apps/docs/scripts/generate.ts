@@ -11,25 +11,16 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GUIDE_EXAMPLES, type GuideCodeTabs } from './guide-examples.ts';
 
-// Packages use bundler-style extensionless relative imports (`./options`). Register a tiny resolve
-// hook so Node can import constants directly from packages/*/src without a separate build step.
+// The relative imports of the packages name the files they become (`./options.js`). Register a tiny
+// resolve hook so Node can import constants directly from packages/*/src without a separate build step.
 registerHooks({
 	resolve(specifier, context, nextResolve) {
-		if (
-			(specifier.startsWith('./') || specifier.startsWith('../')) &&
-			context.parentURL !== undefined &&
-			context.parentURL.startsWith('file://') &&
-			!/\.[a-z]+$/i.test(specifier)
-		) {
-			const base = fileURLToPath(new URL(specifier, context.parentURL));
-			if (existsSync(`${base}.ts`)) {
-				return { shortCircuit: true, url: pathToFileURL(`${base}.ts`).href };
-			}
-			if (existsSync(join(base, 'index.ts'))) {
-				return { shortCircuit: true, url: pathToFileURL(join(base, 'index.ts')).href };
+		if (/^\.\.?\/.*\.js$/.test(specifier) && /^file:.*\.ts$/.test(context.parentURL ?? '')) {
+			const source = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL);
+			if (existsSync(source)) {
+				return { shortCircuit: true, url: source.href };
 			}
 		}
 		return nextResolve(specifier, context);

@@ -15,10 +15,10 @@ export {
 	VALUE,
 	VOLUME,
 	createChunk,
-} from './chunk';
-export { EngineClient, type EngineOptions, createEngine } from './client';
-export { EngineCore } from './core';
-export { type EngineScope, type EngineTransport, LocalTransport, WorkerTransport, attachEngineHost } from './host';
+} from './chunk.js';
+export { EngineClient, type EngineOptions, createEngine } from './client.js';
+export { EngineCore } from './core.js';
+export { type EngineScope, type EngineTransport, LocalTransport, WorkerTransport, attachEngineHost } from './host.js';
 export {
 	type WorkerConfig,
 	type WorkerConstructor,
@@ -32,7 +32,7 @@ export {
 	getMaxWorkers,
 	getWorkerConfig,
 	setMaxWorkers,
-} from './pool';
+} from './pool.js';
 export {
 	BUILTIN_INDICATORS,
 	atr,
@@ -46,7 +46,7 @@ export {
 	stochastic,
 	vwap,
 	wma,
-} from './indicators/builtins';
+} from './indicators/builtins.js';
 export {
 	type IndicatorDefinition,
 	type IndicatorInfo,
@@ -57,9 +57,9 @@ export {
 	defineIndicator,
 	indicatorInfo,
 	resolveParams,
-} from './indicators/definition';
-export { type IndicatorHost, IndicatorEngine } from './indicators/engine';
-export { type InputReader, Runner, computeIndicator } from './indicators/runner';
+} from './indicators/definition.js';
+export { type IndicatorHost, IndicatorEngine } from './indicators/engine.js';
+export { type InputReader, Runner, computeIndicator } from './indicators/runner.js';
 export {
 	ALL_LEVELS,
 	type Command,
@@ -103,7 +103,7 @@ export {
 	transferables,
 	unpackPatches,
 	valueColumnCount,
-} from './protocol';
+} from './protocol.js';
 export {
 	FIRST,
 	LAST,
@@ -114,11 +114,11 @@ export {
 	Pyramid,
 	TIME_AGGREGATES,
 	aggregate,
-} from './pyramid';
-export { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store';
-export { MarksEngine, type MarksOutcome } from './marks/engine';
-export { MARK_COLUMNS, MARK_COLUMNS_OF, type MarkColumn } from './marks/protocol';
-export { HEATMAP_LEVEL_COLUMNS, HeatmapStore } from './marks/heatmap-store';
+} from './pyramid.js';
+export { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store.js';
+export { MarksEngine, type MarksOutcome } from './marks/engine.js';
+export { MARK_COLUMNS, MARK_COLUMNS_OF, type MarkColumn } from './marks/protocol.js';
+export { HEATMAP_LEVEL_COLUMNS, HeatmapStore } from './marks/heatmap-store.js';
 export type {
 	HeatmapColumns,
 	MarksChange,
@@ -133,11 +133,11 @@ export type {
 	MarksStore,
 	MarksUpdate,
 	ScatterRows,
-} from './marks/protocol';
+} from './marks/protocol.js';
 export {
 	SCATTER_LEVEL_ROWS,
 	SCATTER_LEVEL_THRESHOLD,
 	SCATTER_PRICE_BINS,
 	ScatterColumns,
 	ScatterStore,
-} from './marks/scatter-store';
+} from './marks/scatter-store.js';

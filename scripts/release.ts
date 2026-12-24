@@ -7,7 +7,7 @@
 //   node scripts/release.ts publish [--dry-run] publish the versions npm does not have yet
 //   node scripts/release.ts notes <version>    release notes for a version, from the changelogs
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
@@ -148,6 +148,20 @@ function brokenSourceMaps(packageRoot: string, files: readonly string[]): string
 	return broken;
 }
 
+/**
+ * What goes wrong when Node imports the package by its name, or null. Node resolves like webpack and
+ * Rspack do in an ES module package: a relative import without its file extension does not load.
+ */
+function importError(entry: Package): string | null {
+	const script = `import(${JSON.stringify(entry.manifest.name)}).catch(error => { console.log(error.message); process.exitCode = 1; })`;
+	const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+		// From its own directory a package finds itself through its `exports`.
+		cwd: entry.path,
+		encoding: 'utf8',
+	});
+	return result.status === 0 ? null : (result.stdout || result.stderr).trim();
+}
+
 function check(): void {
 	const list = packages();
 	const errors: string[] = [];
@@ -183,6 +197,10 @@ function check(): void {
 				if (target !== undefined && target !== './package.json' && !existsSync(join(path, target))) {
 					fail(`${target} does not exist; run pnpm build first`);
 				}
+			}
+			const problem = importError(entry);
+			if (problem !== null) {
+				fail(`Node cannot import it: ${problem}`);
 			}
 			const tarball = pack(entry, scratch);
 			const unpacked = join(scratch, dir);

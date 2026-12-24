@@ -1,4 +1,4 @@
-import { CHUNK_ROWS, CHUNK_SHIFT } from '../chunk';
+import { CHUNK_ROWS, CHUNK_SHIFT } from '../chunk.js';
 import {
 	ALL_LEVELS,
 	type IndicatorInputRef,
@@ -8,18 +8,18 @@ import {
 	hasLevel,
 	levelCount,
 	levelShift,
-} from '../protocol';
-import { FIRST, LAST, MAX, MIN, Pyramid, aggregate, storeBuckets } from '../pyramid';
-import { ChunkedStore } from '../store';
-import { BUILTIN_INDICATORS } from './builtins';
+} from '../protocol.js';
+import { FIRST, LAST, MAX, MIN, Pyramid, aggregate, storeBuckets } from '../pyramid.js';
+import { ChunkedStore } from '../store.js';
+import { BUILTIN_INDICATORS } from './builtins.js';
 import {
 	type IndicatorDefinition,
 	type IndicatorInfo,
 	definitionError,
 	indicatorInfo,
 	resolveParams,
-} from './definition';
-import { type InputReader, Runner } from './runner';
+} from './definition.js';
+import { type InputReader, Runner } from './runner.js';
 
 /** What the indicator engine needs from the data engine. */
 export interface IndicatorHost {

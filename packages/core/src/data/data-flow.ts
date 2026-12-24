@@ -11,16 +11,16 @@ import {
 	createEngine,
 	levelFor,
 } from '@lumen-ticks/engine';
-import type { ChartIndicators } from '../indicators';
-import { INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation';
-import type { TimeDisplay } from '../model/time-display';
-import type { TimeIndex } from '../model/time-index';
-import type { TimeScale } from '../model/time-scale';
-import type { ChartLayout } from '../render/layout';
-import type { Series } from '../series';
-import type { ChartSettings } from '../settings';
-import type { DatafeedFetches } from './datafeed';
-import type { WindowCache } from './window-cache';
+import type { ChartIndicators } from '../indicators.js';
+import { INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation.js';
+import type { TimeDisplay } from '../model/time-display.js';
+import type { TimeIndex } from '../model/time-index.js';
+import type { TimeScale } from '../model/time-scale.js';
+import type { ChartLayout } from '../render/layout.js';
+import type { Series } from '../series.js';
+import type { ChartSettings } from '../settings.js';
+import type { DatafeedFetches } from './datafeed.js';
+import type { WindowCache } from './window-cache.js';
 
 /** What the data flow needs from the chart. */
 export interface DataFlowHost {

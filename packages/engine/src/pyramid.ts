@@ -1,6 +1,6 @@
-import { LEVEL_CHUNK_SHIFT } from './chunk';
-import { levelShift } from './protocol';
-import { ChunkedStore } from './store';
+import { LEVEL_CHUNK_SHIFT } from './chunk.js';
+import { levelShift } from './protocol.js';
+import { ChunkedStore } from './store.js';
 
 /** How a level column is aggregated from its members. Missing values (NaN) are always skipped. */
 export const FIRST = 0;

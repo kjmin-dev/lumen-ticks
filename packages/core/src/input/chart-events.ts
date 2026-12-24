@@ -1,13 +1,13 @@
-import type { ChartPointerEvent, LogicalRange, SeriesValue } from '../api';
-import type { ChartIndicators } from '../indicators';
-import type { Crosshair } from '../model/crosshair';
-import type { FrameModel } from '../model/frame-model';
-import { INVALIDATE_CURSOR, type Invalidation } from '../model/invalidation';
-import type { TimeIndex } from '../model/time-index';
-import { RANGE_EPSILON, type TimeScale } from '../model/time-scale';
-import type { PriceAxes } from '../price-axes';
-import type { Series, TimeRange } from '../series';
-import { Listeners } from '../shared/listeners';
+import type { ChartPointerEvent, LogicalRange, SeriesValue } from '../api.js';
+import type { ChartIndicators } from '../indicators.js';
+import type { Crosshair } from '../model/crosshair.js';
+import type { FrameModel } from '../model/frame-model.js';
+import { INVALIDATE_CURSOR, type Invalidation } from '../model/invalidation.js';
+import type { TimeIndex } from '../model/time-index.js';
+import { RANGE_EPSILON, type TimeScale } from '../model/time-scale.js';
+import type { PriceAxes } from '../price-axes.js';
+import type { Series, TimeRange } from '../series.js';
+import { Listeners } from '../shared/listeners.js';
 
 /** The values of an event without any; never changed. */
 const NO_VALUES: ReadonlyMap<string, SeriesValue> = new Map();

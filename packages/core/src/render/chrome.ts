@@ -1,4 +1,4 @@
-import type { GridLineOptions, LineStyle } from '../options';
+import type { GridLineOptions, LineStyle } from '../options.js';
 
 /** Argument for `setLineDash` that turns dashing off. Shared; don't modify. */
 export const NO_DASH: readonly number[] = [];

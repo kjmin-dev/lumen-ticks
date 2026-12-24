@@ -1,5 +1,5 @@
-import { canvasFits, trackCanvas } from '../../shared/canvas-budget';
-import { GlBudget, type GlContext } from './context';
+import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
+import { GlBudget, type GlContext } from './context.js';
 
 /** Widest row of a word texture: a power of two, as every row width is. */
 const MAX_STRIDE = 2048;

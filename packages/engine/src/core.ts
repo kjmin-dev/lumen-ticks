@@ -1,8 +1,8 @@
-import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT, TIME } from './chunk';
-import { IndicatorEngine } from './indicators/engine';
-import { MarksEngine } from './marks/engine';
-import type { MarksOutcome } from './marks/engine';
-import type { MarksChange } from './marks/protocol';
+import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT, TIME } from './chunk.js';
+import { IndicatorEngine } from './indicators/engine.js';
+import { MarksEngine } from './marks/engine.js';
+import type { MarksOutcome } from './marks/engine.js';
+import type { MarksChange } from './marks/protocol.js';
 import {
 	ALL_LEVELS,
 	type Command,
@@ -35,9 +35,9 @@ import {
 	levelShift,
 	unpackPatches,
 	valueColumnCount,
-} from './protocol';
-import { LINE_AGGREGATES, OHLCV_AGGREGATES, Pyramid, TIME_AGGREGATES, aggregate, storeBuckets } from './pyramid';
-import { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store';
+} from './protocol.js';
+import { LINE_AGGREGATES, OHLCV_AGGREGATES, Pyramid, TIME_AGGREGATES, aggregate, storeBuckets } from './pyramid.js';
+import { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store.js';
 
 /** Rows of the main timeline a bulk level-of-detail build handles between two yields. */
 const BUILD_SLICE = 65_536;

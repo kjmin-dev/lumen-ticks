@@ -1,7 +1,7 @@
-import type { PixelBox } from './render';
-import { emptyBox } from './render';
-import { PixelSurface } from './surface';
-import type { MarksWindow } from './window';
+import type { PixelBox } from './render.js';
+import { emptyBox } from './render.js';
+import { PixelSurface } from './surface.js';
+import type { MarksWindow } from './window.js';
 
 export class CanvasMarkBackend extends PixelSurface {
 	private readonly cleared: PixelBox = { left: 0, right: 0, top: 0, bottom: 0 };

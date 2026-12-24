@@ -1,18 +1,18 @@
-import { type Invalidation, INVALIDATE_CURSOR, INVALIDATE_LIGHT } from '../model/invalidation';
-import type { FrameModel } from '../model/frame-model';
-import type { TimeIndex } from '../model/time-index';
-import type { TimeScale } from '../model/time-scale';
-import { type ChartOptions, DEFAULT_PRICE_SCALE_ID } from '../options';
-import type { PriceAxes, PriceAxis } from '../price-axes';
-import type { AutoscaleRange, PanePrimitive, PrimitiveBounds, PrimitiveZOrder } from '../primitives';
-import { Layer } from '../render/layer';
-import type { ChartLayout } from '../render/layout';
-import { type PrimitiveEntry, PaneViewState, PrimitiveLayers, ScaleMapping } from '../render/primitive-host';
-import type { Series } from '../series';
-import type { ChartSettings } from '../settings';
-import { canvasFits } from '../shared/canvas-budget';
-import { report } from '../shared/frame';
-import { Drawings } from './manager';
+import { type Invalidation, INVALIDATE_CURSOR, INVALIDATE_LIGHT } from '../model/invalidation.js';
+import type { FrameModel } from '../model/frame-model.js';
+import type { TimeIndex } from '../model/time-index.js';
+import type { TimeScale } from '../model/time-scale.js';
+import { type ChartOptions, DEFAULT_PRICE_SCALE_ID } from '../options.js';
+import type { PriceAxes, PriceAxis } from '../price-axes.js';
+import type { AutoscaleRange, PanePrimitive, PrimitiveBounds, PrimitiveZOrder } from '../primitives.js';
+import { Layer } from '../render/layer.js';
+import type { ChartLayout } from '../render/layout.js';
+import { type PrimitiveEntry, PaneViewState, PrimitiveLayers, ScaleMapping } from '../render/primitive-host.js';
+import type { Series } from '../series.js';
+import type { ChartSettings } from '../settings.js';
+import { canvasFits } from '../shared/canvas-budget.js';
+import { report } from '../shared/frame.js';
+import { Drawings } from './manager.js';
 
 /**
  * The primitives of the pane and what draws them: their three layers, the views that map them to

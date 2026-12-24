@@ -1,11 +1,11 @@
-import type { ChartKeymap } from './chart-key-bindings';
-import type { ChartReadout } from './chart-readout';
-import type { Crosshair } from '../model/crosshair';
-import type { FrameModel } from '../model/frame-model';
-import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation';
-import type { TimeScale } from '../model/time-scale';
-import type { ChartOptions } from '../options';
-import type { ChartLayout } from '../render/layout';
+import type { ChartKeymap } from './chart-key-bindings.js';
+import type { ChartReadout } from './chart-readout.js';
+import type { Crosshair } from '../model/crosshair.js';
+import type { FrameModel } from '../model/frame-model.js';
+import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation.js';
+import type { TimeScale } from '../model/time-scale.js';
+import type { ChartOptions } from '../options.js';
+import type { ChartLayout } from '../render/layout.js';
 
 let nextId = 0;
 /** Contained, so a new text lays out the element alone and not the page around the chart. */

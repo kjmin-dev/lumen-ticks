@@ -1,11 +1,11 @@
-import { canvasFits, trackCanvas } from '../../shared/canvas-budget';
-import type { MarkFrame } from '../backend';
-import type { ScatterOptions } from '../options';
-import { PALETTE_SIZE, type ValueMapping, setValueMapping } from '../palette';
-import { MAX_POINT_PIXELS, type CellRect, pointPixels, scatterCellRect } from '../render';
-import { DensityScale, exactDensities } from '../scatter-style';
-import { GlBudget, type GlContext, type GlProgram, GlUnsupported } from './context';
-import { WordTexture } from './texture';
+import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
+import type { MarkFrame } from '../backend.js';
+import type { ScatterOptions } from '../options.js';
+import { PALETTE_SIZE, type ValueMapping, setValueMapping } from '../palette.js';
+import { MAX_POINT_PIXELS, type CellRect, pointPixels, scatterCellRect } from '../render.js';
+import { DensityScale, exactDensities } from '../scatter-style.js';
+import { GlBudget, type GlContext, type GlProgram, GlUnsupported } from './context.js';
+import { WordTexture } from './texture.js';
 
 /** Texels of the level below that one texel of a reduction pass takes the largest of, across and down. */
 const TILE = 16;

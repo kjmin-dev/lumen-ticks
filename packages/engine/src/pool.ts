@@ -1,5 +1,5 @@
-import { type EngineTransport, workerFailure } from './host';
-import type { Command, EngineEvent, HostMessage, ReadyMessage } from './protocol';
+import { type EngineTransport, workerFailure } from './host.js';
+import type { Command, EngineEvent, HostMessage, ReadyMessage } from './protocol.js';
 
 /**
  * Workers shared by the engines of a page.

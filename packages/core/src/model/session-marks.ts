@@ -1,6 +1,6 @@
-import { DAY } from './calendar';
-import type { SessionCalendar } from './sessions';
-import type { TimeZone } from './time-zone';
+import { DAY } from './calendar.js';
+import type { SessionCalendar } from './sessions.js';
+import type { TimeZone } from './time-zone.js';
 
 /** First position in `time[lo, hi)` whose value is not below `target`. */
 function lowerBound(time: Float64Array, lo: number, hi: number, target: number): number {

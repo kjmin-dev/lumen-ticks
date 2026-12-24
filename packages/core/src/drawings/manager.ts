@@ -1,7 +1,7 @@
-import type { TimeIndex } from '../model/time-index';
-import { type DrawTarget, HIT_BODY, HIT_NONE, type PanePrimitive } from '../primitives';
-import type { HitResult, PaneViewState, PrimitiveEntry, PrimitiveLayers } from '../render/primitive-host';
-import { Drawing, type DrawingOwner, type DrawingStyle } from './drawing';
+import type { TimeIndex } from '../model/time-index.js';
+import { type DrawTarget, HIT_BODY, HIT_NONE, type PanePrimitive } from '../primitives.js';
+import type { HitResult, PaneViewState, PrimitiveEntry, PrimitiveLayers } from '../render/primitive-host.js';
+import { Drawing, type DrawingOwner, type DrawingStyle } from './drawing.js';
 import {
 	type DrawingApi,
 	type DrawingEvent,
@@ -12,7 +12,7 @@ import {
 	type DrawingType,
 	type DrawingsApi,
 	POINT_COUNTS,
-} from './types';
+} from './types.js';
 
 /** Hit tolerance around lines and handles, in CSS pixels, for a mouse and for touch or a pen. */
 export const MOUSE_TOLERANCE = 4;

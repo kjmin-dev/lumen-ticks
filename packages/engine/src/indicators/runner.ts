@@ -1,5 +1,5 @@
-import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT } from '../chunk';
-import type { IndicatorDefinition } from './definition';
+import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT } from '../chunk.js';
+import type { IndicatorDefinition } from './definition.js';
 
 /**
  * Reads rows `[from, to)` of input `input` (global main-timeline indexes) into `out` from `offset`

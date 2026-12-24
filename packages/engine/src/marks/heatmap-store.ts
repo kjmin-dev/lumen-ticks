@@ -9,8 +9,8 @@ import {
 	type MarksSelection,
 	type MarksStore,
 	type MarksUpdate,
-} from './protocol';
-import { Checksum, MARKS_SUMMARY_BYTES } from './summary';
+} from './protocol.js';
+import { Checksum, MARKS_SUMMARY_BYTES } from './summary.js';
 
 /** Cells per chunk of a heatmap level, about: a chunk holds whole columns. */
 const CHUNK_CELLS = 1 << 16;

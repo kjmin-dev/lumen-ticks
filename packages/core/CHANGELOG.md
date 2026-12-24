@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- **Fixed: the package could not be loaded by webpack and Rspack in their default setup, nor by Node** (server-side rendering, tests). Its files imported each other without the file extension, which these require of an ES module package. TypeScript with `moduleResolution: "NodeNext"` did not find the types behind them either, and took everything from the package for `any` without an error.
+
 - c791ecb: Synced charts follow the pointer all the way, and a moving chart costs the page around it less:
 
   - **Fixed: a drag moved synced charts only half as far as the pointer** when the pointer moved in every frame. The second chart was drawn a frame late and handed back a range the first had already left.

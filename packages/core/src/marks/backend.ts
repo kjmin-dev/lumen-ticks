@@ -1,8 +1,8 @@
-import type { AnyMarkOptions, MarkSeriesType } from './options';
-import type { ValueMapping } from './palette';
-import type { PriceProjection } from './render';
-import type { TimeMap } from './time-map';
-import type { MarksWindow } from './window';
+import type { AnyMarkOptions, MarkSeriesType } from './options.js';
+import type { ValueMapping } from './palette.js';
+import type { PriceProjection } from './render.js';
+import type { TimeMap } from './time-map.js';
+import type { MarksWindow } from './window.js';
 
 /** The legacy 'auto' preference resolves to the WebGL2 default. */
 export type MarkRenderer = 'canvas2d' | 'webgl2' | 'webgpu' | 'auto';

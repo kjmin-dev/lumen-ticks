@@ -1,14 +1,14 @@
-import { Drawing } from '../drawings/drawing';
-import type { PanePrimitives } from '../drawings/pane-primitives';
-import type { Crosshair } from '../model/crosshair';
-import type { FrameModel } from '../model/frame-model';
-import { type MagnetSnap, snapToBar } from '../model/magnet';
-import type { TimeDisplay } from '../model/time-display';
-import type { TimeScale } from '../model/time-scale';
-import type { CandlestickOptions, HistogramOptions, LineOptions, LineStyle } from '../options';
-import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes';
-import type { Series } from '../series';
-import type { ChartSettings } from '../settings';
+import { Drawing } from '../drawings/drawing.js';
+import type { PanePrimitives } from '../drawings/pane-primitives.js';
+import type { Crosshair } from '../model/crosshair.js';
+import type { FrameModel } from '../model/frame-model.js';
+import { type MagnetSnap, snapToBar } from '../model/magnet.js';
+import type { TimeDisplay } from '../model/time-display.js';
+import type { TimeScale } from '../model/time-scale.js';
+import type { CandlestickOptions, HistogramOptions, LineOptions, LineStyle } from '../options.js';
+import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes.js';
+import type { Series } from '../series.js';
+import type { ChartSettings } from '../settings.js';
 import {
 	clipPricePane,
 	dashPattern,
@@ -18,9 +18,9 @@ import {
 	isFaint,
 	textColorOn,
 	deviceThickness,
-} from './chrome';
-import { spreadLabels } from './label-layout';
-import type { ChartLayout } from './layout';
+} from './chrome.js';
+import { spreadLabels } from './label-layout.js';
+import type { ChartLayout } from './layout.js';
 
 interface ValueTag {
 	y: number;
