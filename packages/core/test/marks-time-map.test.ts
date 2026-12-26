@@ -100,6 +100,24 @@ describe('TimeMap', () => {
 		expect(none.time(0)).toBeNaN();
 	});
 
+	it('tells the time a pixel shows where the bars are close together, whatever gaps are in view', () => {
+		// 300 bars a minute apart with three days after the 100th and the 200th.
+		const times = Float64Array.from({ length: 300 }, (_, i) => (i + Math.floor(i / 100) * 4320) * MINUTE);
+		const map = new TimeMap();
+		map.set(times, 0, 300, 0, 0, 0, 0, 4);
+		expect(map.closeStep(0, 1200)).toBe(MINUTE / 4);
+		expect(map.closeStep(380, 420)).toBe(MINUTE / 4);
+		expect(minutes(100).closeStep(10, 406)).toBe(MINUTE / 4);
+		// Beyond the bars, or with a single one, there are no two bars to tell it by.
+		expect(map.closeStep(5000, 6000)).toBeNaN();
+		expect(minutes(1).closeStep(0, 100)).toBeNaN();
+		expect(new TimeMap().closeStep(0, 100)).toBeNaN();
+		// Bars at uneven times: a quarter of the pixels at most show less.
+		const uneven = Float64Array.from({ length: 41 }, (_, i) => (i * (i + 1)) / 2);
+		map.set(uneven, 0, 41, 0, 0, 0, 0, 1);
+		expect(map.closeStep(0, 40)).toBe(11);
+	});
+
 	it('loads the segment of a time or a position the same whatever it loaded before', () => {
 		// Duplicate times, a gap and buckets that start before the timeline: knots at the same x.
 		const times = Float64Array.from([3, 3, 4, 5, 9, 9, 9, 10, 400, 401, 402, 410], minute => minute * MINUTE);

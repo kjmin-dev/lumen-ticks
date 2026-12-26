@@ -17,6 +17,8 @@ const CHUNK_CELLS = 1 << 16;
 /** A level gets a coarser one above it while it has more columns than this. */
 export const HEATMAP_LEVEL_COLUMNS = 512;
 const MAX_LEVELS = 12;
+/** Columns a view must hold to pick a level by them alone (see `HeatmapStore.select`). */
+const VIEW_COLUMNS = 16;
 /** Cells between two yields of a bulk operation. */
 const SLICE = 1 << 20;
 /**
@@ -1566,7 +1568,7 @@ export class HeatmapStore implements MarksStore {
 
 	/**
 	 * The level a view draws from: the coarsest that still has a column per device pixel over the
-	 * times asked for, and coarser ones while the cells are more than the client wants.
+	 * times in view, and coarser ones while the cells are more than the client wants.
 	 */
 	public select(request: MarksRequest, minLevel = 0): MarksSelection {
 		const raw = this._levels[0]!;
@@ -1575,10 +1577,20 @@ export class HeatmapStore implements MarksStore {
 		const end = Math.max(start, raw.upperBound(request.to));
 		let level = Math.min(minLevel, this.levels);
 		if (end > start && request.step > 0) {
-			const from = Math.max(request.from, raw.timeAt(start));
-			const to = Math.min(request.to, raw.timeAt(end - 1));
+			let from = request.viewFrom ?? request.from;
+			let to = request.viewTo ?? request.to;
+			let first = Math.max(raw.first, raw.upperBound(from) - 1);
+			let last = raw.upperBound(to);
+			if (last - first < VIEW_COLUMNS) {
+				// Next to no columns in view do not tell how those beside it fall on pixels.
+				({ from, to } = request);
+				first = start;
+				last = end;
+			}
+			from = Math.max(from, raw.timeAt(first));
+			to = Math.min(to, raw.timeAt(last - 1));
 			const pixels = Math.max(1, (to - from) / request.step);
-			while (level < this.levels && (end - start) / 4 ** (level + 1) >= pixels) {
+			while (level < this.levels && (last - first) / 4 ** (level + 1) >= pixels) {
 				level++;
 			}
 		}
@@ -1587,8 +1599,8 @@ export class HeatmapStore implements MarksStore {
 		}
 		const size = 4 ** level;
 		const held = this._levels[level]!;
-		const first = Math.max(held.first, Math.floor(start / size));
-		return { level, start: first, end: Math.max(first, Math.min(held.end, Math.ceil(end / size))) };
+		const bucket = Math.max(held.first, Math.floor(start / size));
+		return { level, start: bucket, end: Math.max(bucket, Math.min(held.end, Math.ceil(end / size))) };
 	}
 
 	public read(level: number, start: number, end: number, update: MarksUpdate): void {

@@ -75,9 +75,16 @@ export interface MarksRequest {
 	/** Times in view, with whatever margin the client keeps: `[from, to]`, UTC milliseconds. */
 	from: number;
 	to: number;
+	/**
+	 * Times in view without the margin (by default, those asked for), which the columns of a heatmap are
+	 * counted over: a margin as long in time can hold many times the columns of a view that a gap in
+	 * trading takes most of the time of.
+	 */
+	viewFrom?: number;
+	viewTo?: number;
 	/** Milliseconds per device pixel: a level whose items are no wider than this loses nothing. */
 	step: number;
-	/** Price per device pixel, for a scatter: a level's price bins must not be taller. 0: any. */
+	/** Least price per device pixel in view, for a scatter: a level's price bins must not be taller. 0: any. */
 	priceStep: number;
 	/** Most rows (scatter points, heatmap cells) the client wants: beyond it a coarser level is sent. */
 	limit: number;

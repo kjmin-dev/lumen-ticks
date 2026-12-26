@@ -91,6 +91,17 @@ file differ, this one says what the library does now. The measurements are in
   follows the price each column's first row, number of cells and where its cells start (`cellStart`,
   `cellOffset`, `cellLength`); cells of patched columns, which always run to the end of the window,
   are written after those of the columns before them.
+- **The level across gaps and scales.** A scatter asks for the time a pixel shows where the bars in
+  view are close together (`TimeMap.closeStep`: a quarter of the pixels at most show less), not for
+  the average: a weekend takes no more room than two bars, but its hours made buckets of 17 pixels in
+  a view of 200 minutes around one. The columns of a heatmap are counted over the view alone
+  (`viewFrom`, `viewTo` of a request), as a margin as long in time as such a view holds many times
+  its columns. The price a pixel shows is taken on every kind of scale, on a logarithmic one at the
+  lowest price in view, and once more when the series is drawn, on the range the frame was fitted to.
+- **Bounds of the window.** A view that follows the last row gets new rows by patches. Once they grew
+  the window by half and by 65,536 points or cells, the client asks without naming the rows it holds,
+  so the engine sends those around the view. The engine leaves rows in place only where the client
+  names those it was sent last, patches included.
 
 ### 4.7 Marks under the memory limit (new)
 

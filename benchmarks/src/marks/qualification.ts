@@ -424,7 +424,9 @@ async function check(
 		);
 		readouts();
 		await compare('dense density at a coarse level', s => {
-			const n = 600000;
+			// As many as it takes for the buckets of a level to be narrower than a pixel: they are as wide
+			// as the two days between bars 47 and 48 make them.
+			const n = 900000;
 			const time = new Float64Array(n),
 				price = new Float64Array(n);
 			let seed = 17;

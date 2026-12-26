@@ -47,6 +47,8 @@ describe('MarksWindow', () => {
 		expect(request).toEqual({
 			from: 50,
 			to: 250,
+			viewFrom: 100,
+			viewTo: 200,
 			step: 2,
 			priceStep: 0.5,
 			limit: 1000,

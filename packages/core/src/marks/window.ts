@@ -115,7 +115,7 @@ export class MarksWindow {
 	 * front of those held (a prepend), rows removed, rows back from the datafeed. The view is asked
 	 * for again; with another generation, the rows held are drawn until the new ones are here.
 	 */
-	/** The view is asked for again at the next plan, keeping the rows held: after a failed fetch. */
+	/** The view is asked for again at the next plan, keeping the rows held: after a failed fetch, or with another limit. */
 	public retry(): void {
 		this._coveredFrom = Number.NaN;
 		this._coveredTo = Number.NaN;
@@ -382,6 +382,8 @@ export class MarksWindow {
 		return {
 			from: this._pendingFrom,
 			to: this._pendingTo,
+			viewFrom: from,
+			viewTo: to,
 			step,
 			priceStep,
 			limit,

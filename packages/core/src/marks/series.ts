@@ -215,6 +215,8 @@ export interface MarkSeriesHost {
 	scaleChanged(series: MarkSeries): void;
 	/** Asks for the rows the last view needs, without waiting for the frame. */
 	request(series: MarkSeries): void;
+	/** The series was drawn, on the scale of this frame: asks for the rows it needs there. */
+	drawn(series: MarkSeries): void;
 	/** Aborts the datafeed requests of the series: it has new data, or another datafeed. */
 	abortFetches(series: MarkSeries): void;
 	axisOf(series: MarkSeries): PriceAxis;
@@ -369,6 +371,10 @@ export abstract class MarkSeries {
 		this._paletteOptions = options;
 		if (scaleChanged) {
 			this._host.scaleChanged(this);
+		}
+		if (options.maxMarks !== previous.maxMarks) {
+			// Another level may fit the view: the rows held do not tell.
+			this.window.retry();
 		}
 		this._primitiveHost?.requestUpdate();
 		this._host.optionsChanged(this);
@@ -745,6 +751,7 @@ export abstract class MarkSeries {
 		this._drawnRevision = window.revision;
 		this._beforeClearDirty();
 		window.clearDirty();
+		host.drawn(this);
 	}
 
 	protected reusePan(_compatible: boolean): boolean {

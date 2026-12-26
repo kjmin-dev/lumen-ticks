@@ -2,6 +2,7 @@ import type { MarkRenderer } from './backend.js';
 import type { EngineClient, MarksTimeline, MarksUpdate } from '@lumen-ticks/engine';
 import type { PanePrimitives } from '../drawings/pane-primitives.js';
 import type { FrameModel } from '../model/frame-model.js';
+import type { PriceScale } from '../model/price-scale.js';
 import type { TimeScale } from '../model/time-scale.js';
 import type { PriceAxes, PriceAxis } from '../price-axes.js';
 import type { ChartLayout } from '../render/layout.js';
@@ -285,6 +286,18 @@ export class ChartMarks implements MarkSeriesHost {
 		}
 	}
 
+	/**
+	 * Asks for the rows a view needs on the price scale as it is: a level whose price bins are taller
+	 * than a pixel shows them. Called with the scale of the last frame, so the rows are on their way
+	 * early, and once more when the series is drawn: a new range or kind of scale can need a finer
+	 * level, and no other frame may follow. The window asks only where the difference matters.
+	 */
+	public drawn(series: MarkSeries): void {
+		const ratio = this._layout.pixelRatio;
+		series.viewPriceStep = priceStep(this.axisOf(series).scale, this._layout.pane.height / ratio, ratio);
+		this.request(series);
+	}
+
 	// The frame
 
 	/**
@@ -346,17 +359,21 @@ export class ChartMarks implements MarkSeriesHost {
 			series.viewFrom = map.time(-reach);
 			series.viewTo = map.time(width + reach);
 			series.viewStep = (series.viewTo - series.viewFrom) / (width + 2 * reach);
-			// As of the last frame: a level whose price bins are taller than a pixel shows them.
+			if (series.type === 'scatter') {
+				// Its levels have buckets of time, which must be no wider than a pixel where the bars are close
+				// together. Those of a heatmap are columns, counted over the view.
+				const step = map.closeStep(0, width);
+				series.viewStep = step < series.viewStep ? step : series.viewStep;
+			}
 			const priceScale = axis.scale;
-			series.viewPriceStep =
-				priceScale.hasRange && priceScale.mode === 'normal' ? 1 / Math.abs(priceScale.scale * ratio) : 0;
-			this.request(series);
 			const base = priceScale.base;
 			if (base !== base && (priceScale.mode === 'percentage' || priceScale.mode === 'indexed')) {
 				// No bars in view give the scale the price its values are relative to.
 				const price = series.basePrice();
 				priceScale.base = price === 0 ? Number.NaN : price;
 			}
+			// The scale is that of the last frame until this one is fitted (see `drawn`).
+			this.drawn(series);
 			if (options.autoscale) {
 				series.extent(extent, priceScale.mode === 'logarithmic');
 				include(axis, extent.low, extent.high);
@@ -447,6 +464,24 @@ const EMPTY = new Float64Array(0);
 
 /** Bars of a scatter's timeline, without an interval of its own: a minute. */
 const DEFAULT_INTERVAL = 60_000;
+
+/**
+ * The least price a device pixel of a pane `height` CSS pixels high spans on a scale, where it is
+ * lowest on a logarithmic one; 0 where the scale cannot tell yet.
+ */
+function priceStep(scale: PriceScale, height: number, ratio: number): number {
+	if (!scale.hasRange) {
+		return 0;
+	}
+	const value = 1 / Math.abs(scale.scale * ratio);
+	let step = value;
+	if (scale.mode === 'logarithmic') {
+		step = 10 ** Math.min(scale.yToValue(0), scale.yToValue(height)) * (10 ** value - 1);
+	} else if (scale.mode !== 'normal') {
+		step = (value / 100) * Math.abs(scale.base);
+	}
+	return step > 0 && step < Infinity ? step : 0;
+}
 
 /** Takes the prices `[low, high]` into the range an axis collects, in the values of its scale. */
 function include(axis: PriceAxis, low: number, high: number): void {

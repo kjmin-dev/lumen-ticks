@@ -652,6 +652,70 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(narrow.marks).toBeLessThan(2400);
 	});
 
+	it('keeps the detail of a view across a gap in trading, whose hours take no room', async () => {
+		// Two sessions of 390 minutes, three days apart.
+		const open = [0, 3 * 1440];
+		const minutes = open.flatMap(start => Array.from({ length: 390 }, (_, i) => start + i));
+		const bars = candles(minutes.length);
+		bars.time.set(minutes.map(minute => minute * MINUTE));
+		t.chart.addSeries('candlestick').setData(bars);
+		const marks = (perMinute: number): Float64Array =>
+			Float64Array.from({ length: minutes.length * perMinute }, (_, i) => {
+				return (minutes[Math.floor(i / perMinute)]! + (i % perMinute) / perMinute) * MINUTE;
+			});
+		const time = marks(100);
+		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
+		scatter.setData({ time, price: time.map((_, i) => 95 + (i % 100) / 10) });
+		const heat = t.chart.addSeries('heatmap', { priceScaleId: 'book' });
+		const columns = marks(12);
+		const values = new Float32Array(columns.length * 4).fill(1);
+		heat.setData({ priceStart: 95, priceStep: 1, rows: 4, time: columns, values });
+		// The gap in the middle of the view: 200 bars over the pane, 20 s a pixel but 7 minutes on average.
+		t.chart.timeScale().setVisibleLogicalRange({ from: 290, to: 490 });
+		await t.settle();
+		const width = t.pixels().width;
+		expect(scatter.drawn().level).toBe(0);
+		expect(scatter.drawn().marks).toBeGreaterThan(200 * 100);
+		// 2,400 columns in view, of which the next level would leave 600.
+		expect(heat.drawn().marks / 4).toBeGreaterThanOrEqual(width);
+		// As the same view inside a session.
+		t.chart.timeScale().setVisibleLogicalRange({ from: 90, to: 290 });
+		await t.settle();
+		expect(scatter.drawn().level).toBe(0);
+		expect(heat.drawn().marks / 4).toBeGreaterThanOrEqual(width);
+	});
+
+	it('keeps the detail of prices on every kind of scale', async () => {
+		await withBars();
+		const n = 100_000;
+		const scatter = t.chart.addSeries('scatter', { priceScaleId: 'trades', pointSize: 1 });
+		// Prices over four magnitudes, half of them below 10, where a price bin of the levels, 2.4 high,
+		// is a dot on a linear scale and a tenth of the pane on a logarithmic one.
+		const price = Float64Array.from({ length: n }, (_, i) => 10 ** (4 * (((i * 7919) % n) / n) ** 2));
+		scatter.setData({ time: price.map((_, i) => (i / n) * 199 * MINUTE), price });
+		t.chart.timeScale().fitContent();
+		const levelOn = async (mode: 'normal' | 'percentage' | 'indexed' | 'logarithmic', to?: number): Promise<number> => {
+			const scale = t.chart.priceScale('trades');
+			scale.applyOptions({ mode, autoScale: true });
+			await t.settle();
+			if (to !== undefined) {
+				const { from } = scale.getVisibleRange()!;
+				scale.setVisibleRange({ from, to: from + (scale.getVisibleRange()!.to - from) * to });
+				await t.settle();
+			}
+			return scatter.drawn().level;
+		};
+		// All prices in view: bins are lower than a pixel but where a logarithm spreads the lowest.
+		expect(await levelOn('normal')).toBeGreaterThan(0);
+		expect(await levelOn('percentage')).toBeGreaterThan(0);
+		expect(await levelOn('indexed')).toBeGreaterThan(0);
+		expect(await levelOn('logarithmic')).toBe(0);
+		// The lowest hundredth over the whole pane: every bin spans pixels.
+		expect(await levelOn('normal', 0.01)).toBe(0);
+		expect(await levelOn('percentage', 0.01)).toBe(0);
+		expect(await levelOn('indexed', 0.01)).toBe(0);
+	});
+
 	it('fits the price range of many points in view, and of fewer once the view leaves the others', async () => {
 		await withBars(2000);
 		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
