@@ -12,6 +12,7 @@ import {
 	keltner,
 	lowest,
 	macd,
+	mfi,
 	obv,
 	resolveParams,
 	rsi,
@@ -344,6 +345,19 @@ function sarRef(h: number[], l: number[], c: number[], start: number, increment:
 	return out;
 }
 
+function mfiRef(prices: number[], volumes: number[], n: number): number[] {
+	return prices.map((_, i) => {
+		const p = window(prices, i, n + 1);
+		const v = window(volumes, i, n);
+		if (p === null || v === null) {
+			return NaN;
+		}
+		const flow = (side: number): number =>
+			v.reduce((sum, volume, k) => (Math.sign(p[k + 1]! - p[k]!) === side ? sum + p[k + 1]! * volume : sum), 0);
+		return (100 * flow(1)) / (flow(1) + flow(-1));
+	});
+}
+
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
 
 interface Bars {
@@ -562,6 +576,26 @@ describe('indicator kernels against brute force', () => {
 					expect(mismatch(outputs[o]!, expected, 1e-9)).toBeNull();
 				});
 			});
+
+			it('mfi', () => {
+				const prices = typical(data);
+				for (const period of [1, 14]) {
+					const output = run(mfi, { period }, [prices, data.v], first)[0]!;
+					expect(mismatch(output, mfiRef(prices, data.v, period), 1e-9)).toBeNull();
+				}
+				// Only rising, only falling, and not moving after either.
+				const steps = [1, 2, 3, 2.1, 1.3, 1.3, 1.3];
+				const volumes = steps.map(() => 0.1);
+				expect(Array.from(run(mfi, { period: 2 }, [steps, volumes], first)[0]!)).toEqual([
+					NaN,
+					NaN,
+					100,
+					expect.closeTo((100 * 3) / 5.1, 8),
+					0,
+					0,
+					NaN,
+				]);
+			});
 		});
 	}
 
@@ -608,6 +642,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[mfi, {}, [typical(clean), clean.v]],
 			[keltner, {}, [clean.c, clean.h, clean.l, clean.c]],
 			[sar, {}, [clean.h, clean.l, clean.c]],
 			[adx, { period: 14, smoothing: 5 }, [clean.h, clean.l, clean.c]],
@@ -636,7 +671,12 @@ describe('indicator kernels against brute force', () => {
 		// The same rows computed as part of a longer history and on their own give the same bits from
 		// the first chunk boundary whose window lies inside both.
 		const offset = 5000;
-		const tail = { h: data.h.slice(offset), l: data.l.slice(offset), c: data.c.slice(offset) };
+		const tail = {
+			h: data.h.slice(offset),
+			l: data.l.slice(offset),
+			c: data.c.slice(offset),
+			v: data.v.slice(offset),
+		};
 		const boundary = CHUNK_ROWS - FIRST - offset;
 		const cases: [IndicatorDefinition, Record<string, number>, (b: typeof tail) => number[][]][] = [
 			[sma, { period: 50 }, b => [b.c]],
@@ -644,6 +684,7 @@ describe('indicator kernels against brute force', () => {
 			[bollinger, {}, b => [b.c]],
 			[stochastic, {}, b => [b.h, b.l, b.c]],
 			[highest, { period: 50 }, b => [b.h]],
+			[mfi, {}, b => [typical(b), b.v]],
 			[cci, {}, b => [typical(b)]],
 		];
 		for (const [definition, values, pick] of cases) {

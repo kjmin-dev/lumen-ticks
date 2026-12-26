@@ -45,6 +45,7 @@ export {
 	keltner,
 	lowest,
 	macd,
+	mfi,
 	obv,
 	rsi,
 	sar,

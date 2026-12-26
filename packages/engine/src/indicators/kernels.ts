@@ -927,3 +927,46 @@ export function keltnerKernel(
 		buffer[6 * stride + r] = middle - multiplier * range;
 	}
 }
+
+/**
+ * Money flow index: the share, 0 to 100, of the money (price times volume) of the last `period` bars
+ * that changed hands at a rising price. Inputs: price (the typical price by default), volume. A
+ * bar at the same price as the one before counts for neither side, and a window of only such bars
+ * has no index. Windowed and stateless: the two sums are taken from the window in every row, since
+ * a running one would leave rounding errors where a side is empty and its sum should be 0.
+ */
+export function mfiKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 3;
+	const end = offset + length;
+	const from = offset - period + 1;
+	// The money of every bar, by side: rising first, falling behind it.
+	const rows = end - from;
+	rawScratch = scratch(rawScratch, 2 * rows);
+	const flows = rawScratch;
+	for (let r = from, k = 0; r < end; r++, k++) {
+		const price = buffer[r]!;
+		const change = price - buffer[r - 1]!;
+		const flow = change - change === 0 ? price * buffer[stride + r]! : NaN;
+		// 0 for the other side, and still NaN for a missing bar.
+		flows[k] = change > 0 ? flow : flow - flow;
+		flows[rows + k] = change < 0 ? flow : 0;
+	}
+	for (let r = offset; r < end; r++) {
+		let up = 0;
+		let down = 0;
+		for (let k = r - offset, last = k + period; k < last; k++) {
+			up += flows[k]!;
+			down += flows[rows + k]!;
+		}
+		const value = (100 * up) / (up + down);
+		buffer[2 * stride + r] = value - value === 0 ? value : NaN;
+	}
+}

@@ -9,6 +9,7 @@ import {
 	keltnerKernel,
 	lowestKernel,
 	macdKernel,
+	mfiKernel,
 	obvKernel,
 	rsiKernel,
 	sarKernel,
@@ -269,6 +270,18 @@ export const keltner: IndicatorDefinition = {
 	warmup: params => Math.max(params[0]!, params[2]!) - 1,
 };
 
+export const mfi: IndicatorDefinition = {
+	name: 'mfi',
+	inputs: ['hlc3', 'volume'],
+	outputs: [{ name: 'value', color: '#7e57c2' }],
+	params: [shortPeriod(14)],
+	windowed: true,
+	kernel: mfiKernel,
+	stateSize: constant(0),
+	lookback: params => params[0]!,
+	warmup: params => params[0]!,
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -288,4 +301,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	supertrend,
 	sar,
 	keltner,
+	mfi,
 ];
