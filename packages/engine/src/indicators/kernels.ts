@@ -360,6 +360,22 @@ export function bollingerKernel(
 	state[6] = largest;
 }
 
+/** The true range of a bar: from the previous close, if there is one, to the farther of high and low. */
+function trueRange(high: number, low: number, previous: number): number {
+	let range = high - low;
+	if (previous - previous === 0) {
+		const up = high > previous ? high - previous : previous - high;
+		const down = low > previous ? low - previous : previous - low;
+		if (up > range) {
+			range = up;
+		}
+		if (down > range) {
+			range = down;
+		}
+	}
+	return range;
+}
+
 /**
  * Average true range with Wilder's smoothing. Inputs: high, low, close. Cumulative; reads the
  * previous close. Without one (the first bar, or after a gap) the range is high minus low.
@@ -382,19 +398,7 @@ export function atrKernel(
 			buffer[out + r] = NaN;
 			continue;
 		}
-		const previous = buffer[2 * stride + r - 1]!;
-		let range = high - low;
-		if (previous - previous === 0) {
-			const up = high > previous ? high - previous : previous - high;
-			const down = low > previous ? low - previous : previous - low;
-			if (up > range) {
-				range = up;
-			}
-			if (down > range) {
-				range = down;
-			}
-		}
-		buffer[out + r] = wilderStep(state, 0, range, period);
+		buffer[out + r] = wilderStep(state, 0, trueRange(high, low, buffer[2 * stride + r - 1]!), period);
 	}
 }
 
@@ -581,8 +585,9 @@ export function stochasticKernel(
 
 /**
  * Volume-weighted average price of the typical price (high + low + close) / 3, restarting at every
- * multiple of `anchor` milliseconds of bar time (UTC days by default; 0 never restarts). Inputs:
- * high, low, close, volume, time. Cumulative. State: started, period, price times volume, volume.
+ * multiple of `anchor` milliseconds of bar time (UTC days by default; 0 never restarts), `offset`
+ * milliseconds later. Inputs: high, low, close, volume, time. Params: anchor, offset. Cumulative.
+ * State: started, period, price times volume, volume.
  */
 export function vwapKernel(
 	buffer: Float64Array,
@@ -593,13 +598,14 @@ export function vwapKernel(
 	params: Float64Array,
 ): void {
 	const anchor = params[0]!;
+	const offsetTime = params[1]!;
 	const stride = buffer.length / 6;
 	let period = state[1]!;
 	let weighted = state[2]!;
 	let volume = state[3]!;
 	for (let r = offset, end = offset + length; r < end; r++) {
 		const time = buffer[4 * stride + r]!;
-		const current = anchor > 0 ? Math.floor(time / anchor) : 0;
+		const current = anchor > 0 ? Math.floor((time - offsetTime) / anchor) : 0;
 		if (state[0] === 0 || current !== period) {
 			state[0] = 1;
 			period = current;
@@ -619,4 +625,403 @@ export function vwapKernel(
 	state[1] = period;
 	state[2] = weighted;
 	state[3] = volume;
+}
+
+/**
+ * On-balance volume: a running sum of volume, added when the close is above the one before and taken
+ * away when it is below. The first bar counts as 0. Inputs: close, volume. Cumulative; a missing bar
+ * is left out, and the next close compares with the last one there was. State: started, sum,
+ * previous close.
+ */
+export function obvKernel(buffer: Float64Array, offset: number, length: number, state: Float64Array): void {
+	const stride = buffer.length / 3;
+	let total = state[1]!;
+	let previous = state[2]!;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const close = buffer[r]!;
+		const volume = buffer[stride + r]!;
+		if (close - close !== 0 || volume - volume !== 0) {
+			buffer[2 * stride + r] = NaN;
+			continue;
+		}
+		if (state[0] === 0) {
+			state[0] = 1;
+		} else if (close > previous) {
+			total += volume;
+		} else if (close < previous) {
+			total -= volume;
+		}
+		previous = close;
+		buffer[2 * stride + r] = total;
+	}
+	state[1] = total;
+	state[2] = previous;
+}
+
+/**
+ * Commodity channel index: how far a value is from the simple average of its window, in units of
+ * 0.015 mean absolute deviations. Inputs: value (the typical price by default). Windowed and
+ * stateless: the deviations are from another average in every row, so each takes a pass over its
+ * window. Undefined where nothing deviates.
+ */
+export function cciKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 2;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const from = r - period + 1;
+		// Relative to a value of the window, equal values deviate by exactly 0.
+		const base = buffer[from]!;
+		let sum = 0;
+		for (let k = from; k <= r; k++) {
+			sum += buffer[k]! - base;
+		}
+		const mean = sum / period;
+		let deviation = 0;
+		for (let k = from; k <= r; k++) {
+			const d = buffer[k]! - base - mean;
+			// One instruction, where a comparison is a branch that prices mispredict.
+			deviation += Math.max(d, -d);
+		}
+		const value = (buffer[r]! - base - mean) / ((0.015 * deviation) / period);
+		buffer[stride + r] = value - value === 0 ? value : NaN;
+	}
+}
+
+/**
+ * Average directional index with Wilder's smoothing. Inputs: high, low, close. Outputs: adx, plusDi
+ * and minusDi. Params: period of the directional indicators, period of the average of their
+ * index. Cumulative; reads the bar before, so the first bar, and one after a gap, is left out.
+ *
+ * The movement up is how far the high rose, when that is more than the low fell, and the other way
+ * round; each is smoothed and divided by the smoothed true range. Without any range both are 0, and
+ * without any movement so is the index. State: averages of range, up, down and index.
+ */
+export function adxKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const smoothing = params[1]!;
+	const stride = buffer.length / 6;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[r]!;
+		const low = buffer[stride + r]!;
+		const highBefore = buffer[r - 1]!;
+		const lowBefore = buffer[stride + r - 1]!;
+		const closeBefore = buffer[2 * stride + r - 1]!;
+		const all = high + low + highBefore + lowBefore + closeBefore;
+		let adx = NaN;
+		let plus = NaN;
+		let minus = NaN;
+		if (all - all === 0) {
+			const up = high - highBefore;
+			const down = lowBefore - low;
+			// The three are always stepped together.
+			const range = wilderStep(state, 0, trueRange(high, low, closeBefore), period);
+			const rise = wilderStep(state, 3, up > down && up > 0 ? up : 0, period);
+			const fall = wilderStep(state, 6, down > up && down > 0 ? down : 0, period);
+			if (range === range) {
+				plus = range > 0 ? (100 * rise) / range : 0;
+				minus = range > 0 ? (100 * fall) / range : 0;
+				const apart = plus > minus ? plus - minus : minus - plus;
+				const sum = plus + minus;
+				adx = wilderStep(state, 9, sum > 0 ? (100 * apart) / sum : 0, smoothing);
+			}
+		}
+		buffer[3 * stride + r] = adx;
+		buffer[4 * stride + r] = plus;
+		buffer[5 * stride + r] = minus;
+	}
+}
+
+/**
+ * Supertrend: a stop `multiplier` average true ranges from the middle of the bar, which only moves
+ * with the trend and changes sides when a bar closes beyond it. Inputs: high, low, close. Outputs:
+ * up (the stop below the price in a rising trend) and down (the one above it in a falling trend);
+ * the other one is missing. Params: period of the average true range (Wilder's), multiplier.
+ *
+ * Both bands are followed all the time: one moves toward the price, and away from it only after a
+ * bar closed beyond it. The first bar with an average true range counts as falling. Cumulative;
+ * reads the previous close. State: average true range, lower band, upper band, side (1 rising, -1
+ * falling, 0 before the first), close of the last bar there was.
+ */
+export function supertrendKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const multiplier = params[1]!;
+	const stride = buffer.length / 5;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[r]!;
+		const low = buffer[stride + r]!;
+		const close = buffer[2 * stride + r]!;
+		const all = high + low + close;
+		let up = NaN;
+		let down = NaN;
+		if (all - all === 0) {
+			const range = wilderStep(state, 0, trueRange(high, low, buffer[2 * stride + r - 1]!), period);
+			if (range === range) {
+				const middle = (high + low) / 2;
+				let lower = middle - multiplier * range;
+				let upper = middle + multiplier * range;
+				let side = state[5]!;
+				if (side === 0) {
+					side = -1;
+				} else {
+					const before = state[6]!;
+					if (lower < state[3]! && before >= state[3]!) {
+						lower = state[3]!;
+					}
+					if (upper > state[4]! && before <= state[4]!) {
+						upper = state[4]!;
+					}
+					if (side < 0 && close > upper) {
+						side = 1;
+					} else if (side > 0 && close < lower) {
+						side = -1;
+					}
+				}
+				state[3] = lower;
+				state[4] = upper;
+				state[5] = side;
+				if (side > 0) {
+					up = lower;
+				} else {
+					down = upper;
+				}
+			}
+			state[6] = close;
+		}
+		buffer[3 * stride + r] = up;
+		buffer[4 * stride + r] = down;
+	}
+}
+
+/**
+ * Parabolic SAR (stop and reverse) after Wilder: a stop that closes in on the price by a share of
+ * its distance to the extreme of the trend. The share starts at `start`, grows by `increment` with
+ * every new extreme up to `maximum`, and the trend turns when a bar reaches the stop, which then
+ * starts from the extreme. The stop never lies inside the two bars before.
+ *
+ * Inputs: high, low, close (the first trend is up when the second bar closes above the first).
+ * Params: start, increment, maximum. Cumulative; a missing bar is left out. State: bars seen (up to
+ * 2), direction, stop, extreme, share, high and low of the last bar and of the one before, close of
+ * the last bar.
+ */
+export function sarKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const start = params[0]!;
+	const increment = params[1]!;
+	const maximum = params[2]!;
+	const stride = buffer.length / 4;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[r]!;
+		const low = buffer[stride + r]!;
+		const close = buffer[2 * stride + r]!;
+		const all = high + low + close;
+		if (all - all !== 0) {
+			buffer[3 * stride + r] = NaN;
+			continue;
+		}
+		const seen = state[0]!;
+		const high1 = state[5]!;
+		const low1 = state[6]!;
+		if (seen === 0) {
+			buffer[3 * stride + r] = NaN;
+		} else {
+			let turned = false;
+			if (seen === 1) {
+				const rising = close > state[9]!;
+				state[1] = rising ? 1 : -1;
+				state[2] = rising ? low1 : high1;
+				state[3] = rising ? high : low;
+				state[4] = start;
+				turned = true;
+			}
+			let extreme = state[3]!;
+			let stop = state[2]! + state[4]! * (extreme - state[2]!);
+			if (state[1]! > 0 ? stop > low : stop < high) {
+				// The new trend starts from the extreme of the old one, or of this bar if it went further.
+				const falls = state[1]! > 0;
+				stop = falls ? (high > extreme ? high : extreme) : low < extreme ? low : extreme;
+				extreme = falls ? low : high;
+				state[1] = falls ? -1 : 1;
+				state[4] = start;
+				turned = true;
+			}
+			const rising = state[1]! > 0;
+			if (!turned && (rising ? high > extreme : low < extreme)) {
+				extreme = rising ? high : low;
+				const share = state[4]! + increment;
+				state[4] = share < maximum ? share : maximum;
+			}
+			if (rising ? low1 < stop : high1 > stop) {
+				stop = rising ? low1 : high1;
+			}
+			if (seen === 2 && (rising ? state[8]! < stop : state[7]! > stop)) {
+				stop = rising ? state[8]! : state[7]!;
+			}
+			state[2] = stop;
+			state[3] = extreme;
+			buffer[3 * stride + r] = stop;
+		}
+		state[0] = seen < 2 ? seen + 1 : 2;
+		state[7] = high1;
+		state[8] = low1;
+		state[5] = high;
+		state[6] = low;
+		state[9] = close;
+	}
+}
+
+/**
+ * Keltner channels: an exponential average plus and minus `multiplier` average true ranges. Inputs:
+ * value (averaged; the close by default), high, low, close. Outputs: upper, middle, lower. Params:
+ * period of the average, multiplier, period of the average true range (Wilder's). Cumulative;
+ * reads the previous close. State: average, average true range.
+ */
+export function keltnerKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const multiplier = params[1]!;
+	const rangePeriod = params[2]!;
+	const alpha = 2 / (period + 1);
+	const stride = buffer.length / 7;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[stride + r]!;
+		const low = buffer[2 * stride + r]!;
+		const bar = high + low;
+		const middle = emaStep(state, 0, buffer[r]!, period, alpha);
+		const range =
+			bar - bar === 0 ? wilderStep(state, 3, trueRange(high, low, buffer[3 * stride + r - 1]!), rangePeriod) : NaN;
+		buffer[4 * stride + r] = middle + multiplier * range;
+		buffer[5 * stride + r] = middle;
+		buffer[6 * stride + r] = middle - multiplier * range;
+	}
+}
+
+/**
+ * Money flow index: the share, 0 to 100, of the money (price times volume) of the last `period` bars
+ * that changed hands at a rising price. Inputs: price (the typical price by default), volume. A
+ * bar at the same price as the one before counts for neither side, and a window of only such bars
+ * has no index. Windowed and stateless: the two sums are taken from the window in every row, since
+ * a running one would leave rounding errors where a side is empty and its sum should be 0.
+ */
+export function mfiKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 3;
+	const end = offset + length;
+	const from = offset - period + 1;
+	// The money of every bar, by side: rising first, falling behind it.
+	const rows = end - from;
+	rawScratch = scratch(rawScratch, 2 * rows);
+	const flows = rawScratch;
+	for (let r = from, k = 0; r < end; r++, k++) {
+		const price = buffer[r]!;
+		const change = price - buffer[r - 1]!;
+		const flow = change - change === 0 ? price * buffer[stride + r]! : NaN;
+		// 0 for the other side, and still NaN for a missing bar.
+		flows[k] = change > 0 ? flow : flow - flow;
+		flows[rows + k] = change < 0 ? flow : 0;
+	}
+	for (let r = offset; r < end; r++) {
+		let up = 0;
+		let down = 0;
+		for (let k = r - offset, last = k + period; k < last; k++) {
+			up += flows[k]!;
+			down += flows[rows + k]!;
+		}
+		const value = (100 * up) / (up + down);
+		buffer[2 * stride + r] = value - value === 0 ? value : NaN;
+	}
+}
+
+/**
+ * Williams %R: how far the close lies below the highest high of the last `period` bars, as a share of
+ * their range, from 0 at the top to -100 at the bottom. Inputs: high, low, close. A range of zero
+ * leaves it undefined. Windowed and stateless, as the rolling extremes are.
+ */
+export function wprKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 4;
+	const end = offset + length;
+	const out = 3 * stride;
+	rawScratch = scratch(rawScratch, length);
+	const lows = rawScratch;
+	rollingExtreme(buffer, 0, offset, end, period, true, buffer, out + offset);
+	rollingExtreme(buffer, stride, offset, end, period, false, lows, 0);
+	let missing = -Infinity;
+	for (let r = offset - carry; r < end; r++) {
+		if (buffer[r] !== buffer[r] || buffer[stride + r] !== buffer[stride + r]) {
+			missing = r;
+		}
+		if (r >= offset) {
+			const highest = buffer[out + r]!;
+			const value = (100 * (buffer[2 * stride + r]! - highest)) / (highest - lows[r - offset]!);
+			buffer[out + r] = missing > r - period || value - value !== 0 ? NaN : value;
+		}
+	}
+}
+
+/**
+ * Rate of change: how much a value differs from the one `period` rows back, in percent of that one.
+ * Undefined where that is 0. Inputs: value. Windowed and stateless.
+ */
+export function rocKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 2;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const before = buffer[r - period]!;
+		const value = (100 * (buffer[r]! - before)) / before;
+		buffer[stride + r] = value - value === 0 ? value : NaN;
+	}
 }

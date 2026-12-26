@@ -213,8 +213,8 @@ export interface ChartApi {
 	 * the data engine, with the worker when there is one. Its outputs are series on the main timeline,
 	 * drawn on the price pane and included in autoscale; ticks of the source update them in the same
 	 * message as the bars. `name` is a built-in (`sma`, `ema`, `wma`, `rsi`, `macd`, `bollinger`,
-	 * `atr`, `stochastic`, `vwap`, `highest`, `lowest`) or an indicator registered with
-	 * `registerIndicators`. Values appear once computed in the background. Throws for an unknown name
+	 * `atr`, `stochastic`, `vwap`, `highest`, `lowest`, `obv`, `cci`, `adx`, `supertrend`, `sar`,
+	 * `keltner`, `mfi`, `wpr`, `roc`) or an indicator registered with `registerIndicators`. Values appear once computed in the background. Throws for an unknown name
 	 * and a `RangeError` for a parameter out of bounds.
 	 */
 	addIndicator(

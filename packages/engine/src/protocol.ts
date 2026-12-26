@@ -187,8 +187,9 @@ export interface TimelineResolution {
 
 /**
  * Where an indicator input reads from: column `column` of series `series` (column 0 is the main
- * timeline's time, then open, high, low, close, volume; a line's value is column 1), or, when
- * `series` is an indicator output, that output's values.
+ * timeline's time, then open, high, low, close, volume, and the means of a bar's prices hl2, hlc3
+ * and ohlc4; a line's value is column 1), or, when `series` is an indicator output, that output's
+ * values.
  */
 export interface IndicatorInputRef {
 	series: number;

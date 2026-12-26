@@ -44,6 +44,11 @@ export interface IndicatorOutputInfo {
 	style?: 'line' | 'histogram';
 	/** Default color (any CSS color). */
 	color?: string;
+	/**
+	 * Whether the chart labels the latest value on the price axis by default (it does unless this is
+	 * false). An output that has a value only at times would keep the label of an old one.
+	 */
+	lastValueVisible?: boolean;
 }
 
 /** What the main thread needs to know about an indicator: plain data, so it can cross to a worker and back. */
@@ -52,7 +57,7 @@ export interface IndicatorInfo {
 	name: string;
 	/**
 	 * One entry per input: the column of the source series it reads by default (`time`, `open`,
-	 * `high`, `low`, `close`, `volume` or `value`). Any input can be pointed at another column, another
+	 * `high`, `low`, `close`, `volume`, `value`, `hl2`, `hlc3` or `ohlc4`). Any input can be pointed at another column, another
 	 * series or another indicator's output instead.
 	 */
 	inputs: readonly string[];
@@ -103,7 +108,8 @@ export function defineIndicator(definition: IndicatorDefinition): IndicatorDefin
 
 /**
  * Source columns an input can read, by name: column numbers of an OHLCV store (`value` reads the
- * close). A line series has one value column, which every price name reads.
+ * close), and after them the means of a bar's prices: (high + low) / 2, (high + low + close) / 3 and
+ * (open + high + low + close) / 4. A line series has one value column, which every price name reads.
  */
 export const SOURCE_COLUMNS: Readonly<Record<string, number>> = {
 	time: 0,
@@ -113,6 +119,9 @@ export const SOURCE_COLUMNS: Readonly<Record<string, number>> = {
 	close: 4,
 	volume: 5,
 	value: 4,
+	hl2: 6,
+	hlc3: 7,
+	ohlc4: 8,
 };
 
 /**

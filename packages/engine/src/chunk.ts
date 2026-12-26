@@ -18,6 +18,14 @@ export const HIGH = 2;
 export const LOW = 3;
 export const CLOSE = 4;
 export const VOLUME = 5;
+/**
+ * Columns no store has: means of the prices of a bar, worked out as an indicator reads them (see
+ * `EngineCore._readColumn`). (high + low) / 2, (high + low + close) / 3 and (open + high + low +
+ * close) / 4.
+ */
+export const HL2 = 6;
+export const HLC3 = 7;
+export const OHLC4 = 8;
 /** Value column of a line store. */
 export const VALUE = 1;
 

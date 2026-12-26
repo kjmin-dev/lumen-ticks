@@ -2,19 +2,28 @@ import {
 	BUILTIN_INDICATORS,
 	CHUNK_ROWS,
 	type IndicatorDefinition,
+	adx,
 	atr,
 	bollinger,
+	cci,
 	computeIndicator,
 	ema,
 	highest,
+	keltner,
 	lowest,
 	macd,
+	mfi,
+	obv,
 	resolveParams,
+	roc,
 	rsi,
+	sar,
 	sma,
 	stochastic,
+	supertrend,
 	vwap,
 	wma,
+	wpr,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
 import { random } from './helpers';
@@ -190,13 +199,21 @@ function stochasticRef(
 	return [kLine, smaRef(kLine, d)];
 }
 
-function vwapRef(h: number[], l: number[], c: number[], v: number[], t: number[], anchor: number): number[] {
+function vwapRef(
+	h: number[],
+	l: number[],
+	c: number[],
+	v: number[],
+	t: number[],
+	anchor: number,
+	offset = 0,
+): number[] {
 	const out: number[] = [];
 	let period = NaN;
 	let weighted = 0;
 	let volume = 0;
 	for (let i = 0; i < h.length; i++) {
-		const current = anchor > 0 ? Math.floor(t[i]! / anchor) : 0;
+		const current = anchor > 0 ? Math.floor((t[i]! - offset) / anchor) : 0;
 		if (current !== period) {
 			period = current;
 			weighted = 0;
@@ -212,6 +229,135 @@ function vwapRef(h: number[], l: number[], c: number[], v: number[], t: number[]
 		out.push(volume > 0 ? weighted / volume : NaN);
 	}
 	return out;
+}
+
+function obvRef(c: number[], v: number[]): number[] {
+	const rows = c.map((_, i) => i).filter(i => !isNaN(c[i]!) && !isNaN(v[i]!));
+	const out = c.map(() => NaN);
+	rows.forEach((row, k) => {
+		out[row] = k === 0 ? 0 : out[rows[k - 1]!]! + Math.sign(c[row]! - c[rows[k - 1]!]!) * v[row]!;
+	});
+	return out;
+}
+
+function cciRef(x: number[], n: number): number[] {
+	return x.map((value, i) => {
+		const w = window(x, i, n);
+		if (w === null) {
+			return NaN;
+		}
+		const mean = w.reduce((a, b) => a + b, 0) / n;
+		return (value - mean) / (0.015 * (w.reduce((a, b) => a + Math.abs(b - mean), 0) / n));
+	});
+}
+
+/** (high + low + close) / 3, as the engine hands it to an input that names hlc3. */
+const typical = ({ h, l, c }: Pick<Bars, 'h' | 'l' | 'c'>): number[] => h.map((high, i) => (high + l[i]! + c[i]!) / 3);
+
+function adxRef(h: number[], l: number[], c: number[], n: number, smoothing: number): number[][] {
+	const rows = h.map((_, i) => i).filter(i => i > 0 && !isNaN(h[i]! + l[i]! + h[i - 1]! + l[i - 1]! + c[i - 1]!));
+	const up = rows.map(i => h[i]! - h[i - 1]!);
+	const down = rows.map(i => l[i - 1]! - l[i]!);
+	const range = wilder(
+		rows.map(i => Math.max(h[i]!, c[i - 1]!) - Math.min(l[i]!, c[i - 1]!)),
+		n,
+	);
+	const plus = wilder(
+		up.map((value, k) => (value > down[k]! ? Math.max(value, 0) : 0)),
+		n,
+	).map((value, k) => (range[k] === 0 ? 0 : (100 * value) / range[k]!));
+	const minus = wilder(
+		down.map((value, k) => (value > up[k]! ? Math.max(value, 0) : 0)),
+		n,
+	).map((value, k) => (range[k] === 0 ? 0 : (100 * value) / range[k]!));
+	const index = plus.map((value, k) => (100 * Math.abs(value - minus[k]!)) / (value + minus[k]! || 1));
+	const seeded = Math.min(n - 1, index.length);
+	const average = [...index.slice(0, seeded).map(() => NaN), ...wilder(index.slice(seeded), smoothing)];
+	return [average, plus, minus].map(values => {
+		const out = h.map(() => NaN);
+		rows.forEach((row, k) => {
+			out[row] = values[k]!;
+		});
+		return out;
+	});
+}
+
+/** The bands and the side bar by bar, from the average true range of `atrRef`: `[up, down]`. */
+function supertrendRef(h: number[], l: number[], c: number[], n: number, factor: number): number[][] {
+	const range = atrRef(h, l, c, n);
+	const up = h.map(() => NaN);
+	const down = h.map(() => NaN);
+	let last: { lower: number; upper: number; rising: boolean } | null = null;
+	let before = NaN;
+	for (let i = 0; i < h.length; i++) {
+		if (isNaN(h[i]! + l[i]! + c[i]!)) {
+			continue;
+		}
+		if (!isNaN(range[i]!)) {
+			let lower = (h[i]! + l[i]!) / 2 - factor * range[i]!;
+			let upper = (h[i]! + l[i]!) / 2 + factor * range[i]!;
+			if (last !== null) {
+				lower = before < last.lower ? lower : Math.max(lower, last.lower);
+				upper = before > last.upper ? upper : Math.min(upper, last.upper);
+			}
+			const rising: boolean = last !== null && (last.rising ? !(c[i]! < lower) : c[i]! > upper);
+			(rising ? up : down)[i] = rising ? lower : upper;
+			last = { lower, upper, rising };
+		}
+		before = c[i]!;
+	}
+	return [up, down];
+}
+
+/** One trend at a time, from its first bar to the one that reaches the stop. */
+function sarRef(h: number[], l: number[], c: number[], start: number, increment: number, maximum: number): number[] {
+	const rows = h.map((_, i) => i).filter(i => !isNaN(h[i]! + l[i]! + c[i]!));
+	const out = h.map(() => NaN);
+	// In a falling trend everything is mirrored: highs are lows and signs change.
+	const highOf = (k: number, side: number): number => (side > 0 ? h[rows[k]!]! : -l[rows[k]!]!);
+	const lowOf = (k: number, side: number): number => (side > 0 ? l[rows[k]!]! : -h[rows[k]!]!);
+	const bounded = (stop: number, k: number, side: number): number =>
+		Math.min(stop, lowOf(k - 1, side), k > 1 ? lowOf(k - 2, side) : Infinity);
+	if (rows.length < 2) {
+		return out;
+	}
+	let side = c[rows[1]!]! > c[rows[0]!]! ? 1 : -1;
+	let k = 1;
+	let stop = lowOf(0, side);
+	let extreme = highOf(1, side);
+	stop += start * (extreme - stop);
+	let share = start;
+	let opening = true;
+	while (k < rows.length) {
+		if (stop > lowOf(k, side)) {
+			stop = -Math.max(extreme, highOf(k, side));
+			side = -side;
+			extreme = highOf(k, side);
+			share = start;
+		} else if (!opening && highOf(k, side) > extreme) {
+			extreme = highOf(k, side);
+			share = Math.min(share + increment, maximum);
+		}
+		opening = false;
+		stop = bounded(stop, k, side);
+		out[rows[k]!] = side * stop;
+		k++;
+		stop += share * (extreme - stop);
+	}
+	return out;
+}
+
+function mfiRef(prices: number[], volumes: number[], n: number): number[] {
+	return prices.map((_, i) => {
+		const p = window(prices, i, n + 1);
+		const v = window(volumes, i, n);
+		if (p === null || v === null) {
+			return NaN;
+		}
+		const flow = (side: number): number =>
+			v.reduce((sum, volume, k) => (Math.sign(p[k + 1]! - p[k]!) === side ? sum + p[k + 1]! * volume : sum), 0);
+		return (100 * flow(1)) / (flow(1) + flow(-1));
+	});
 }
 
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
@@ -354,8 +500,159 @@ describe('indicator kernels against brute force', () => {
 					expect([...run(lowest, { period }, [data.l], first)[0]!]).toEqual(extremeRef(data.l, period, false));
 				}
 			});
+
+			it('obv', () => {
+				const output = run(obv, {}, [data.c, data.v], first)[0]!;
+				// Whole volumes: the sum is exact.
+				expect(mismatch(output, obvRef(data.c, data.v), 0)).toBeNull();
+			});
+
+			it('cci', () => {
+				const prices = typical(data);
+				for (const period of [2, 20]) {
+					const output = run(cci, { period }, [prices], first)[0]!;
+					expect(mismatch(output, cciRef(prices, period), 1e-8)).toBeNull();
+				}
+				// A flat window has no deviation to measure by, whatever the rounding of its price.
+				expect(Array.from(run(cci, { period: 3 }, [[0.1, 0.1, 0.1, 0.1, 0.2]], first)[0]!)).toEqual([
+					NaN,
+					NaN,
+					NaN,
+					NaN,
+					expect.closeTo(100, 8),
+				]);
+			});
+
+			it('adx', () => {
+				for (const [period, smoothing] of [
+					[14, 14],
+					[5, 9],
+				] as const) {
+					const outputs = run(adx, { period, smoothing }, [data.h, data.l, data.c], first);
+					adxRef(data.h, data.l, data.c, period, smoothing).forEach((expected, o) => {
+						expect(mismatch(outputs[o]!, expected, 1e-9)).toBeNull();
+					});
+				}
+				// Bars that do not move at all.
+				const flat = Array.from({ length: 40 }, () => 5);
+				expect(run(adx, {}, [flat, flat, flat], first).map(output => output[39])).toEqual([0, 0, 0]);
+			});
+
+			it('supertrend', () => {
+				for (const [period, multiplier] of [
+					[10, 3],
+					[5, 1],
+				] as const) {
+					const outputs = run(supertrend, { period, multiplier }, [data.h, data.l, data.c], first);
+					const expected = supertrendRef(data.h, data.l, data.c, period, multiplier);
+					expect(mismatch(outputs[0]!, expected[0]!, 1e-9)).toBeNull();
+					expect(mismatch(outputs[1]!, expected[1]!, 1e-9)).toBeNull();
+					// Both sides occur, one at a time.
+					expect(outputs.every(output => output.some(value => value === value))).toBe(true);
+					expect(outputs[0]!.some((value, i) => value === value && outputs[1]![i] === outputs[1]![i])).toBe(false);
+				}
+				// From the first average true range on there is always one, and the first is the upper.
+				const clean = bars(100, 3, 0);
+				const [up, down] = run(supertrend, {}, [clean.h, clean.l, clean.c], first);
+				const stops = Array.from(up!, (value, i) => (value === value ? value : down![i]!));
+				expect(stops.map(isNaN)).toEqual(stops.map((_, i) => i < 9));
+				expect([up![9], down![9]]).toEqual([NaN, stops[9]]);
+			});
+
+			it('sar', () => {
+				for (const [start, increment, maximum] of [
+					[0.02, 0.02, 0.2],
+					[0.01, 0.05, 0.12],
+				] as const) {
+					const output = run(sar, { start, increment, maximum }, [data.h, data.l, data.c], first)[0]!;
+					expect(mismatch(output, sarRef(data.h, data.l, data.c, start, increment, maximum), 1e-9)).toBeNull();
+				}
+			});
+
+			it('keltner', () => {
+				const middle = emaRef(data.c, 20);
+				const range = atrRef(data.h, data.l, data.c, 10);
+				const outputs = run(keltner, {}, [data.c, data.h, data.l, data.c], first);
+				[2, 0, -2].forEach((factor, o) => {
+					const expected = middle.map((value, i) => (factor === 0 ? value : value + factor * range[i]!));
+					expect(mismatch(outputs[o]!, expected, 1e-9)).toBeNull();
+				});
+			});
+
+			it('mfi', () => {
+				const prices = typical(data);
+				for (const period of [1, 14]) {
+					const output = run(mfi, { period }, [prices, data.v], first)[0]!;
+					expect(mismatch(output, mfiRef(prices, data.v, period), 1e-9)).toBeNull();
+				}
+				// Only rising, only falling, and not moving after either.
+				const steps = [1, 2, 3, 2.1, 1.3, 1.3, 1.3];
+				const volumes = steps.map(() => 0.1);
+				expect(Array.from(run(mfi, { period: 2 }, [steps, volumes], first)[0]!)).toEqual([
+					NaN,
+					NaN,
+					100,
+					expect.closeTo((100 * 3) / 5.1, 8),
+					0,
+					0,
+					NaN,
+				]);
+			});
+
+			it('wpr: Williams %R, the stochastic counted from the top', () => {
+				for (const period of [1, 14]) {
+					const output = run(wpr, { period }, [data.h, data.l, data.c], first)[0]!;
+					const expected = stochasticRef(data.h, data.l, data.c, period, 1, 1)[0]!.map(value => value - 100);
+					expect(mismatch(output, expected, 1e-9)).toBeNull();
+				}
+				// At the top it is 0 and not -0; without a range there is none.
+				const top = run(
+					wpr,
+					{ period: 2 },
+					[
+						[2, 3, 3, 3],
+						[1, 2, 3, 3],
+						[2, 3, 3, 3],
+					],
+					first,
+				)[0]!;
+				expect(Array.from(top)).toEqual([NaN, 0, 0, NaN]);
+			});
+
+			it('roc', () => {
+				for (const period of [1, 9, 300]) {
+					const output = run(roc, { period }, [data.c], first)[0]!;
+					const expected = data.c.map((value, i) => (i < period ? NaN : 100 * (value / data.c[i - period]! - 1)));
+					expect(mismatch(output, expected, 1e-9)).toBeNull();
+				}
+				expect(Array.from(run(roc, { period: 1 }, [[0, 1, 3]], first)[0]!)).toEqual([NaN, NaN, 200]);
+			});
 		});
 	}
+
+	it('vwap restarts `offset` later than the anchor', () => {
+		const HOUR = 3_600_000;
+		const DAY = 24 * HOUR;
+		const start = Date.UTC(2026, 0, 5);
+		const restarts = (values: Record<string, number>, step: number, count: number): string[] => {
+			const t = Array.from({ length: count }, (_, i) => start + i * step);
+			const price = t.map((_, i) => 100 + i);
+			const output = run(vwap, values, [price, price, price, price.map(() => 1), t])[0]!;
+			// The price rises, so the average is that of its bar only where it starts.
+			return t.filter((_, i) => i > 0 && output[i] === price[i]).map(time => new Date(time).toISOString().slice(0, 13));
+		};
+		// A session that opens at 23:00 UTC, given as either side of midnight.
+		expect(restarts({ offset: 23 * HOUR }, HOUR, 48)).toEqual(['2026-01-05T23', '2026-01-06T23']);
+		expect(restarts({ offset: -HOUR }, HOUR, 48)).toEqual(['2026-01-05T23', '2026-01-06T23']);
+		// Time 0 was a Thursday: a week from Monday on starts four days later.
+		expect(restarts({ anchor: 7 * DAY }, DAY, 14)).toEqual(['2026-01-08T00', '2026-01-15T00']);
+		expect(restarts({ anchor: 7 * DAY, offset: 4 * DAY }, DAY, 14)).toEqual(['2026-01-12T00']);
+		for (const offset of [5.5 * HOUR, -3 * HOUR]) {
+			const output = run(vwap, { offset }, [data.h, data.l, data.c, data.v, data.t], FIRST)[0]!;
+			const expected = vwapRef(data.h, data.l, data.c, data.v, data.t, DAY, offset);
+			expect(mismatch(output, expected, 1e-9)).toBeNull();
+		}
+	});
 
 	it('chains: an SMA of an RSI is the SMA of the RSI values', () => {
 		const values = run(rsi, {}, [data.c])[0]!;
@@ -376,6 +673,14 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[roc, {}, [clean.c]],
+			[wpr, {}, [clean.h, clean.l, clean.c]],
+			[mfi, {}, [typical(clean), clean.v]],
+			[keltner, {}, [clean.c, clean.h, clean.l, clean.c]],
+			[sar, {}, [clean.h, clean.l, clean.c]],
+			[adx, { period: 14, smoothing: 5 }, [clean.h, clean.l, clean.c]],
+			[cci, {}, [typical(clean)]],
+			[obv, {}, [clean.c, clean.v]],
 		];
 		for (const [definition, values, inputs] of cases) {
 			const params = resolveParams(definition.params, values);
@@ -399,7 +704,12 @@ describe('indicator kernels against brute force', () => {
 		// The same rows computed as part of a longer history and on their own give the same bits from
 		// the first chunk boundary whose window lies inside both.
 		const offset = 5000;
-		const tail = { h: data.h.slice(offset), l: data.l.slice(offset), c: data.c.slice(offset) };
+		const tail = {
+			h: data.h.slice(offset),
+			l: data.l.slice(offset),
+			c: data.c.slice(offset),
+			v: data.v.slice(offset),
+		};
 		const boundary = CHUNK_ROWS - FIRST - offset;
 		const cases: [IndicatorDefinition, Record<string, number>, (b: typeof tail) => number[][]][] = [
 			[sma, { period: 50 }, b => [b.c]],
@@ -407,6 +717,10 @@ describe('indicator kernels against brute force', () => {
 			[bollinger, {}, b => [b.c]],
 			[stochastic, {}, b => [b.h, b.l, b.c]],
 			[highest, { period: 50 }, b => [b.h]],
+			[roc, {}, b => [b.c]],
+			[wpr, {}, b => [b.h, b.l, b.c]],
+			[mfi, {}, b => [typical(b), b.v]],
+			[cci, {}, b => [typical(b)]],
 		];
 		for (const [definition, values, pick] of cases) {
 			const whole = run(definition, values, pick(data), FIRST);
@@ -512,16 +826,18 @@ describe('indicator kernels against brute force', () => {
 		expect(compute(37)).toEqual(compute(prices.length));
 	});
 
-	it('averages read an infinite value as a missing one, and go on after it', () => {
-		const names = new Set(['sma', 'ema', 'wma', 'rsi', 'macd', 'bollinger', 'atr', 'vwap']);
+	it('indicators read an infinite value as a missing one, and go on after it', () => {
+		// The highest of a window is infinite with it, and so is the place in its range.
+		const others = new Set(['highest', 'lowest', 'stochastic', 'wpr']);
 		const columns: Record<string, number[]> = {
 			time: data.t,
 			high: data.h,
 			low: data.l,
 			close: data.c,
 			volume: data.v,
+			hlc3: typical(data),
 		};
-		for (const definition of BUILTIN_INDICATORS.filter(entry => names.has(entry.name))) {
+		for (const definition of BUILTIN_INDICATORS.filter(entry => !others.has(entry.name))) {
 			for (const infinity of [Infinity, -Infinity]) {
 				const inputs = (value: number): number[][] =>
 					definition.inputs.map(name => {

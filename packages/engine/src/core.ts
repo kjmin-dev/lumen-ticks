@@ -1,4 +1,4 @@
-import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT, CLOSE, OPEN, TIME, VALUE } from './chunk.js';
+import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT, CLOSE, HIGH, HL2, HLC3, LOW, OHLC4, OPEN, TIME, VALUE } from './chunk.js';
 import { IndicatorEngine } from './indicators/engine.js';
 import { MarksEngine } from './marks/engine.js';
 import type { MarksOutcome } from './marks/engine.js';
@@ -1918,7 +1918,8 @@ export class EngineCore {
 	/**
 	 * Copies rows `[from, to)` of a column of a series, aligned to the main timeline, into `out` from
 	 * `offset` on: what indicators read. Column 0 is the main timeline's time; values a series does
-	 * not have (an unknown series, a column it lacks, rows let go) are NaN.
+	 * not have (an unknown series, a column it lacks, rows let go) are NaN. The means of a bar's
+	 * prices are worked out here: stored, each would take as much memory as another price.
 	 */
 	private _readColumn(
 		series: number,
@@ -1937,7 +1938,8 @@ export class EngineCore {
 			this._readMarks(series, column, from, to, out, offset);
 			return;
 		}
-		if (main === null || state === undefined || (column > state.valueColumns && column !== TIME)) {
+		const mean = column >= HL2 && column <= OHLC4 && state?.kind === 'ohlcv';
+		if (main === null || state === undefined || (column > state.valueColumns && !mean && column !== TIME)) {
 			out.fill(NaN, offset, offset + to - from);
 			return;
 		}
@@ -1953,7 +1955,21 @@ export class EngineCore {
 				const n = Math.min(CHUNK_ROWS - (index & CHUNK_MASK), to - index);
 				const grid = store.gridOf(index);
 				const held = column === TIME ? store.hasTime(grid) : !store.isEvicted(grid);
-				if (held) {
+				if (held && mean) {
+					const { columns } = store.chunkAt(index);
+					const at = index & CHUNK_MASK;
+					meanPrice(
+						column,
+						columns[OPEN]!,
+						columns[HIGH]!,
+						columns[LOW]!,
+						columns[CLOSE]!,
+						at,
+						n,
+						out,
+						offset + index - from,
+					);
+				} else if (held) {
 					store.copyColumn(column, index, index + n, out, offset + index - from);
 				} else {
 					out.fill(NaN, offset + index - from, offset + index - from + n);
@@ -1978,7 +1994,13 @@ export class EngineCore {
 			this._readScratch = new Float64Array(Math.max(size, this._readScratch.length * 2, 256));
 		}
 		this._aligned(state, from, to, this._readScratch, rows);
-		out.set(this._readScratch.subarray((column - 1) * rows, column * rows), offset);
+		const values = (c: number): Float64Array => this._readScratch.subarray((c - 1) * rows, c * rows);
+		if (mean) {
+			// Of the bars merged into a main bar: the mean of the merged bar's prices.
+			meanPrice(column, values(OPEN), values(HIGH), values(LOW), values(CLOSE), 0, rows, out, offset);
+		} else {
+			out.set(values(column), offset);
+		}
 	}
 
 	/**
@@ -3614,6 +3636,29 @@ function bars(times: readonly number[]): Float64Array {
 	const data = new Float64Array(times.length * 2).fill(NaN);
 	data.set(times);
 	return data;
+}
+
+/**
+ * Writes the mean price `column` stands for (`HL2`, `HLC3` or `OHLC4`) of `n` bars from `at` on to
+ * `out` from `offset` on. A bar that misses one of the prices has none.
+ */
+function meanPrice(
+	column: number,
+	open: Float64Array,
+	high: Float64Array,
+	low: Float64Array,
+	close: Float64Array,
+	at: number,
+	n: number,
+	out: Float64Array,
+	offset: number,
+): void {
+	for (let i = 0; i < n; i++) {
+		const r = at + i;
+		const range = high[r]! + low[r]!;
+		out[offset + i] =
+			column === HL2 ? range / 2 : column === HLC3 ? (range + close[r]!) / 3 : (open[r]! + range + close[r]!) / 4;
+	}
 }
 
 /** Counts `count` rows of series `series` that were not applied, in all and for the series. */

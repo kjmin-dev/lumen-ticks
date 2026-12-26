@@ -114,6 +114,15 @@ function aligned(series: Series, main: Series): number[][] {
 	return out;
 }
 
+/** The means of the prices of bars that input columns 6, 7 and 8 stand for: hl2, hlc3 and ohlc4. */
+function meanPrices({ columns }: Shown, column: number): number[] {
+	const [open, high, low, close] = columns as [number[], number[], number[], number[]];
+	return high.map((value, i) => {
+		const range = value + low[i]!;
+		return column === 6 ? range / 2 : column === 7 ? (range + close[i]!) / 3 : (open[i]! + range + close[i]!) / 4;
+	});
+}
+
 /** A bucket over rows `[from, to)`: first, highest, lowest and last value, and for bars the largest volume. */
 function bucket(shown: Shown, from: number, to: number): number[] {
 	const sources = shown.kind === 'line' ? [0, 0, 0, 0] : [0, 1, 2, 3, 4];
@@ -263,7 +272,11 @@ async function runOne(seed: number, scope: Scope): Promise<string | null> {
 			if (chain !== null && column !== 0) {
 				return { series: chain.outputs[int(chain.outputs.length)]!, column: 0 };
 			}
-			return { series: source.id, column: source.kind === 'line' ? Math.min(column, 1) : column };
+			if (source.kind === 'line') {
+				return { series: source.id, column: Math.min(column, 1) };
+			}
+			// Now and then a mean of the prices instead of one of them.
+			return { series: source.id, column: column > 0 && column < 5 && r() < 0.2 ? 6 + int(3) : column };
 		});
 		const id = nextId++;
 		const outputs = definition.outputs.map(() => nextId++);
@@ -288,11 +301,10 @@ async function runOne(seed: number, scope: Scope): Promise<string | null> {
 					return missing;
 				}
 				const derived = added.some(entry => entry.outputs.includes(input.series));
-				return derived
-					? source.columns[0]!
-					: input.column === 0
-						? times
-						: (source.columns[input.column - 1] ?? missing);
+				if (derived || input.column === 0) {
+					return derived ? source.columns[0]! : times;
+				}
+				return input.column > 5 ? meanPrices(source, input.column) : (source.columns[input.column - 1] ?? missing);
 			});
 			computeIndicator(definition, values, columns, first).forEach((column, o) => {
 				map.set(outputs[o]!, { kind: 'line', columns: [column] });
