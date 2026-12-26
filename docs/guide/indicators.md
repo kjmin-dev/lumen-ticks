@@ -58,6 +58,7 @@ the same bits as a full computation.
 | `adx`        | `high`, `low`, `close`                   | `period` 14, `smoothing` 14                   | `adx`, `plusDi`, `minusDi`    |
 | `supertrend` | `high`, `low`, `close`                   | `period` 10, `multiplier` 3                   | `up`, `down`                  |
 | `sar`        | `high`, `low`, `close`                   | `start` 0.02, `increment` 0.02, `maximum` 0.2 | `value`                       |
+| `keltner`    | `close`, `high`, `low`, `close`          | `period` 20, `multiplier` 2, `atrPeriod` 10   | `upper`, `middle`, `lower`    |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -93,6 +94,9 @@ labeled on the axis, since one of them is always an old one. The first bar count
 **Parabolic SAR** starts with a rising trend when the second bar closes above the first, and never lies
 inside the two bars before. Its line crosses the price at every turn; `lineStyle: 'dotted'` comes
 closer to the usual row of dots.
+
+**Keltner channels** lie `multiplier` average true ranges (as `atr`, over `atrPeriod` bars) around the
+exponential average of their first input: `inputs: ['hlc3']` centers them on the typical price.
 
 ## Histograms of your own data
 

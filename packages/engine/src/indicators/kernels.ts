@@ -895,3 +895,35 @@ export function sarKernel(
 		state[9] = close;
 	}
 }
+
+/**
+ * Keltner channels: an exponential average plus and minus `multiplier` average true ranges. Inputs:
+ * value (averaged; the close by default), high, low, close. Outputs: upper, middle, lower. Params:
+ * period of the average, multiplier, period of the average true range (Wilder's). Cumulative;
+ * reads the previous close. State: average, average true range.
+ */
+export function keltnerKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const multiplier = params[1]!;
+	const rangePeriod = params[2]!;
+	const alpha = 2 / (period + 1);
+	const stride = buffer.length / 7;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[stride + r]!;
+		const low = buffer[2 * stride + r]!;
+		const bar = high + low;
+		const middle = emaStep(state, 0, buffer[r]!, period, alpha);
+		const range =
+			bar - bar === 0 ? wilderStep(state, 3, trueRange(high, low, buffer[3 * stride + r - 1]!), rangePeriod) : NaN;
+		buffer[4 * stride + r] = middle + multiplier * range;
+		buffer[5 * stride + r] = middle;
+		buffer[6 * stride + r] = middle - multiplier * range;
+	}
+}

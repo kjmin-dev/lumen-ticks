@@ -6,6 +6,7 @@ import {
 	cciKernel,
 	emaKernel,
 	highestKernel,
+	keltnerKernel,
 	lowestKernel,
 	macdKernel,
 	obvKernel,
@@ -249,6 +250,25 @@ export const sar: IndicatorDefinition = {
 	warmup: constant(1),
 };
 
+export const keltner: IndicatorDefinition = {
+	name: 'keltner',
+	inputs: ['close', 'high', 'low', 'close'],
+	outputs: [
+		{ name: 'upper', color: '#42a5f5' },
+		{ name: 'middle', color: '#ffa726' },
+		{ name: 'lower', color: '#42a5f5' },
+	],
+	params: [
+		period(20),
+		{ name: 'multiplier', default: 2, min: 0, max: 1000 },
+		{ name: 'atrPeriod', default: 10, min: 1, max: 100_000, integer: true },
+	],
+	kernel: keltnerKernel,
+	stateSize: constant(6),
+	lookback: constant(1),
+	warmup: params => Math.max(params[0]!, params[2]!) - 1,
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -267,4 +287,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	adx,
 	supertrend,
 	sar,
+	keltner,
 ];

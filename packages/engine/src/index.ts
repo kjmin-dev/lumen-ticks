@@ -42,6 +42,7 @@ export {
 	cci,
 	ema,
 	highest,
+	keltner,
 	lowest,
 	macd,
 	obv,

@@ -9,6 +9,7 @@ import {
 	computeIndicator,
 	ema,
 	highest,
+	keltner,
 	lowest,
 	macd,
 	obv,
@@ -551,6 +552,16 @@ describe('indicator kernels against brute force', () => {
 					expect(mismatch(output, sarRef(data.h, data.l, data.c, start, increment, maximum), 1e-9)).toBeNull();
 				}
 			});
+
+			it('keltner', () => {
+				const middle = emaRef(data.c, 20);
+				const range = atrRef(data.h, data.l, data.c, 10);
+				const outputs = run(keltner, {}, [data.c, data.h, data.l, data.c], first);
+				[2, 0, -2].forEach((factor, o) => {
+					const expected = middle.map((value, i) => (factor === 0 ? value : value + factor * range[i]!));
+					expect(mismatch(outputs[o]!, expected, 1e-9)).toBeNull();
+				});
+			});
 		});
 	}
 
@@ -597,6 +608,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[keltner, {}, [clean.c, clean.h, clean.l, clean.c]],
 			[sar, {}, [clean.h, clean.l, clean.c]],
 			[adx, { period: 14, smoothing: 5 }, [clean.h, clean.l, clean.c]],
 			[cci, {}, [typical(clean)]],
