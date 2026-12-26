@@ -12,6 +12,7 @@ import {
 	setMaxWorkers,
 } from '@lumen-ticks/engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IndicatorEngine } from '../src/indicators/engine';
 import { FakeWorker } from './fake-worker';
 import { ohlcv } from './helpers';
 
@@ -349,6 +350,49 @@ describe('shared engine workers', () => {
 		await idle();
 		// The load was started first and takes many slices; the small commands did not wait for it.
 		expect(order).toEqual(['tick', 'window', 'load']);
+	});
+
+	it('reports a plugin that loaded during a sliced load once the load is applied', async () => {
+		const a = create();
+		const b = create();
+		const events = collect(a);
+		const series = a.addSeries('ohlcv');
+		b.addSeries('ohlcv');
+		a.setData(series, ohlcv(100), 100);
+		await idle();
+		// The plugin is known after the first slices of the next history, whose rows are half in place.
+		const wake: (() => void)[] = [];
+		vi.spyOn(IndicatorEngine.prototype, 'load').mockImplementation(function (this: IndicatorEngine, url) {
+			wake.push(() => {
+				vi.spyOn(this, 'takePlugins').mockReturnValueOnce([{ url, error: 'not found' }]);
+				this.onwake!();
+			});
+		});
+		const run = EngineCore.prototype.run;
+		let slices = 0;
+		vi.spyOn(EngineCore.prototype, 'run').mockImplementation(function* (this: EngineCore, command) {
+			const generator = run.call(this, command);
+			for (;;) {
+				const step = generator.next();
+				if (step.done === true) {
+					return step.value;
+				}
+				if (command.type === 'set' && ++slices === 5) {
+					wake[0]!();
+				}
+				yield;
+			}
+		});
+		events.length = 0;
+		a.loadPlugin('./missing.js');
+		a.setData(series, ohlcv(100_000), 100_000);
+		await idle();
+		await vi.waitFor(() => expect(events.some(event => event.plugins !== undefined)).toBe(true));
+		expect(slices).toBeGreaterThan(5);
+		// Only the old timeline and the new one are ever reported, each with its epoch.
+		expect(new Set(events.map(event => `epoch ${event.epoch}: ${event.end}`))).toEqual(
+			new Set(['epoch 1: 100', 'epoch 2: 100000']),
+		);
 	});
 
 	it('computes the indicators of each engine and sends each its own notices', async () => {

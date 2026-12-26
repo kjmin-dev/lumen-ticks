@@ -229,6 +229,32 @@ export class TimeIndex {
 	}
 
 	/**
+	 * Records about where a time is that is not known yet, so what stands on it has a place until
+	 * the engine is asked, which the next lookup does.
+	 */
+	public estimate(time: number, position: number): void {
+		if (time !== time || position !== position) {
+			return;
+		}
+		let slot = this._slots.get(time);
+		if (slot === undefined) {
+			slot = this._add(time);
+			this._states[slot] = STALE;
+		}
+		if (this._states[slot] !== VALID) {
+			this._positions[slot] = position;
+		}
+	}
+
+	/**
+	 * The time `bars` bars after `time` at the typical spacing of the bars, for a time whose own bars
+	 * are not held. NaN before the ends of the timeline are known.
+	 */
+	public shifted(time: number, bars: number): number {
+		return this._ends ? time + Math.round(bars * this._tailInterval) : NaN;
+	}
+
+	/**
 	 * Time at a logical position: the bar's time for a whole index inside the held rows, interpolated
 	 * between bars, extrapolated beyond the ends; NaN when the rows there are not held and the ends
 	 * are not known. `coarse`, a window of buckets, answers approximately where the raw rows do not.
@@ -267,10 +293,13 @@ export class TimeIndex {
 			const size = 2 ** coarse.shift;
 			const bucket = Math.floor(position / size);
 			const k = bucket - coarse.start;
+			// A bucket's time is that of its first row, which is not `bucket * size` for the first one.
+			const startRow = Math.max(bucket * size, first);
+			if (position === startRow && k >= 0 && k < coarse.count) {
+				return coarse.time[k]!;
+			}
 			if (k >= 0 && k + 1 < coarse.count) {
 				const start = coarse.time[k]!;
-				// A bucket's time is that of its first row, which is not `bucket * size` for the first one.
-				const startRow = Math.max(bucket * size, first);
 				const nextRow = (bucket + 1) * size;
 				return start + ((position - startRow) / (nextRow - startRow)) * (coarse.time[k + 1]! - start);
 			}
@@ -279,16 +308,39 @@ export class TimeIndex {
 	}
 
 	/**
+	 * The bar nearest to `index` whose time is held, for placing a point on it: `index` itself where
+	 * the raw rows or the ends of the timeline answer. Zoomed out to `drawn`, a window of buckets, it
+	 * is the first bar of the nearest bucket, less than a pixel away, whose time the bucket has; a
+	 * time between two buckets would belong to another bar wherever bars are not evenly spaced.
+	 */
+	public nearestHeld(index: number, drawn: LevelWindow | null): number {
+		if (drawn === null || drawn.shift === 0 || drawn.count === 0 || index <= this._first || index >= this._end - 1) {
+			return index;
+		}
+		const known = this.timeAt(index, null);
+		if (known === known) {
+			return index;
+		}
+		const bucket = Math.round(index / 2 ** drawn.shift);
+		const held = Math.min(Math.max(bucket, drawn.start), drawn.start + drawn.count - 1);
+		return Math.max(held * 2 ** drawn.shift, this._first);
+	}
+
+	/**
 	 * Time at a logical position without asking the engine, for saving a view: `timeAt`, and where
 	 * that has no answer at or beyond an end of the timeline (its ends are known only while something
 	 * uses positions), the time the rows or buckets held at that end give: beyond the raw rows at
 	 * their median spacing, as the engine places times there; from buckets, at the spacing of the
-	 * bucket at the end. NaN when nothing held reaches that far.
+	 * bucket at the end. NaN when nothing held reaches that far, and with a single bar, which says
+	 * nothing about how much time the bars beside it would take.
 	 */
 	public estimateTime(position: number, coarse: LevelWindow | null): number {
-		const known = this.timeAt(position, coarse);
 		const first = this._first;
 		const last = this._end - 1;
+		if (last === first) {
+			return NaN;
+		}
+		const known = this.timeAt(position, coarse);
 		if (known === known || position !== position || last < first) {
 			return known;
 		}

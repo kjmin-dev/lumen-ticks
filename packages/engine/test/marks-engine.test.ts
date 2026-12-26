@@ -101,6 +101,23 @@ describe('marks through the engine client', () => {
 		engine.destroy();
 	});
 
+	it('leaves infinite values out of the range of the values', async () => {
+		const engine = createEngine({ worker: false });
+		const got = collect(engine);
+		const scatter = engine.addMarks('scatter');
+		// 1e39 is infinite as a 32-bit float.
+		engine.changeMarks(scatter, { op: 'set', data: rows([1, 2, 3, 4], [1, 1, 1, 1], [5, Infinity, 1e39, 7]) });
+		engine.requestMarks(scatter, request(0, 10, 1));
+		const book = engine.addMarks('heatmap');
+		engine.changeMarks(book, { op: 'set', data: heat(3, 2, (c, r) => (r === 0 ? c + 1 : -Infinity)) });
+		engine.requestMarks(book, request(0, 1e9, 1));
+		await engine.whenIdle();
+		expect([got.marks[0]!.valueMin, got.marks[0]!.valueMax]).toEqual([5, 7]);
+		expect([...got.marks[0]!.values]).toEqual([5, Infinity, Infinity, 7]);
+		expect([got.marks[1]!.valueMin, got.marks[1]!.valueMax]).toEqual([1, 3]);
+		engine.destroy();
+	});
+
 	it('answers without rows when the client holds what the view needs', async () => {
 		const engine = createEngine({ worker: false });
 		const got = collect(engine);
@@ -130,6 +147,31 @@ describe('marks through the engine client', () => {
 		expect(got.marks[3]!.kept).toBeUndefined();
 		expect(got.marks[3]!.generation).toBe(held.generation + 1);
 		expect([...got.marks[3]!.time]).toEqual([1, 2]);
+		engine.destroy();
+	});
+
+	it('sends rows the client says it holds when a patch of them is on its way', async () => {
+		const engine = createEngine({ worker: false });
+		const got = collect(engine);
+		const series = engine.addMarks('heatmap');
+		engine.changeMarks(series, { op: 'set', data: heat(5, 2) });
+		const minute = 60_000;
+		engine.requestMarks(series, request(0, 10 * minute, 1));
+		await engine.whenIdle();
+		const generation = got.marks[0]!.generation;
+		// A column added, and a view of the ones before it asked for before the client got it.
+		engine.changeMarks(series, { op: 'append', data: heat(1, 2, () => 1, 0, 5) });
+		const inside = request(minute, 2 * minute, 1, { generation, heldLevel: 0, heldStart: 0, heldEnd: 5 });
+		engine.requestMarks(series, inside);
+		await engine.whenIdle();
+		expect([...got.marks[1]!.values]).toEqual([1, 1]);
+		// The client drops the column with the rows it had: later changes of it are not patched.
+		expect(got.marks[2]!.kept).toBeUndefined();
+		expect([got.marks[2]!.start, got.marks[2]!.count]).toEqual([1, 2]);
+		engine.changeMarks(series, { op: 'append', data: heat(1, 2, () => 9, 0, 5) });
+		engine.requestMarks(series, request(0, 10 * minute, 1, { generation, heldLevel: 0, heldStart: 1, heldEnd: 3 }));
+		await engine.whenIdle();
+		expect([...got.marks[3]!.values.subarray(10)]).toEqual([9, 9]);
 		engine.destroy();
 	});
 

@@ -1,5 +1,5 @@
 import type { TimeIndex } from '../model/time-index.js';
-import { type DrawTarget, HIT_BODY, HIT_NONE, type PanePrimitive } from '../primitives.js';
+import { type DrawTarget, HIT_BODY, HIT_NONE, type PanePrimitive, type PrimitiveBounds } from '../primitives.js';
 import type { HitResult, PaneViewState, PrimitiveEntry, PrimitiveLayers } from '../render/primitive-host.js';
 import { Drawing, type DrawingOwner, type DrawingStyle } from './drawing.js';
 import {
@@ -12,6 +12,8 @@ import {
 	type DrawingType,
 	type DrawingsApi,
 	POINT_COUNTS,
+	drawingOptions,
+	takeOptions,
 } from './types.js';
 
 /** Hit tolerance around lines and handles, in CSS pixels, for a mouse and for touch or a pen. */
@@ -37,6 +39,8 @@ export interface DrawingsHost {
 	 * mode, the open, high, low or close of the bar nearest to `y`; otherwise the price at `y`.
 	 */
 	snapPrice(index: number, y: number, view: PaneViewState): number;
+	/** The bar nearest to `index` whose time is held (see `TimeIndex.nearestHeld`). */
+	barAt(index: number): number;
 	/** Reports an error thrown by an event handler without unwinding the chart. */
 	report(error: unknown): void;
 }
@@ -84,6 +88,13 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	/** Press of the gesture in progress, pane CSS pixels, and whether it moved past the slop. */
 	private _pressX = 0;
 	private _pressY = 0;
+	/** The logical position and the price pressed, which a dragged drawing keeps under the pointer. */
+	private _pressLogical = 0;
+	private _pressPrice = 0;
+	/** Where the pointer holds the drawing being edited, and the version of the view it was placed with. */
+	private _heldX = 0;
+	private _heldY = 0;
+	private _heldView = -1;
 	private _pressing = false;
 	private _moved = false;
 	/** The drawing pressed, and the handle being dragged (`1 + k`, see `Drawing.moveHandle`) or its body (0). */
@@ -93,8 +104,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	private _startTimes = new Float64Array(3);
 	private _startPrices = new Float64Array(3);
 	private _startLogical = new Float64Array(3);
+	/** Where a drag puts the points: time and price of each. */
+	private readonly _targets = new Float64Array(6);
 	private _zMin = 0;
 	private _zMax = 0;
+	/** Taken by `Drawing.update` for a drawing on the overlay, whose bounds nothing reads. */
+	private readonly _bounds: PrimitiveBounds = { left: 0, top: 0, right: 0, bottom: 0 };
 	/** Index, time and price of the point under the pointer (see `_pointAt`). */
 	private readonly _point = new Float64Array(3);
 
@@ -257,13 +272,15 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	}
 
 	public startTool(type: DrawingType, options?: Partial<DrawingOptions>): void {
-		if (POINT_COUNTS[type] === undefined) {
+		if (!Object.hasOwn(POINT_COUNTS, type)) {
 			throw new Error(`lumen-ticks: unknown drawing type "${String(type)}"`);
 		}
+		// Checked here rather than at the press that makes the drawing.
+		const checked = takeOptions(options ?? {}, drawingOptions(type));
 		this.cancelTool();
 		this._endDrag(false);
 		this._tool = type;
-		this._toolOptions = options;
+		this._toolOptions = checked;
 		this._state = ARMED;
 		this.cursor = 'crosshair';
 		this._host.times.active = true;
@@ -289,8 +306,9 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	}
 
 	public select(drawing: DrawingApi | string | null): void {
-		const target = drawing === null ? null : typeof drawing === 'string' ? this._byId.get(drawing) : drawing;
-		this._select(target === undefined ? null : (target as Drawing));
+		const target = drawing === null ? undefined : this._byId.get(typeof drawing === 'string' ? drawing : drawing.id);
+		// A drawing that was removed, or is another chart's, selects nothing, as an unknown id does.
+		this._select(target !== undefined && (typeof drawing === 'string' || drawing === target) ? target : null);
 	}
 
 	public selected(): DrawingApi | null {
@@ -339,12 +357,29 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	}
 
 	public reorder(drawing: Drawing): void {
+		if (!drawing.alive) {
+			return;
+		}
 		const entry = this._host.layers.entryOf(drawing);
 		if (entry !== undefined) {
 			entry.requestUpdate();
 		}
 		this._noteZ(drawing.zIndex);
 		this._emit('changed', drawing);
+	}
+
+	public outermost(top: boolean): Drawing | null {
+		const layer = this._host.layers.normal;
+		layer.sort();
+		const entries = layer.entries;
+		for (let i = 0; i < entries.length; i++) {
+			const entry = entries[top ? entries.length - 1 - i : i]!;
+			// Not the application's primitives, nor a drawing that is still being placed.
+			if (entry.owner === this && this._byId.has((entry.primitive as Drawing).id)) {
+				return entry.primitive as Drawing;
+			}
+		}
+		return null;
 	}
 
 	public zRange(): { min: number; max: number } {
@@ -390,6 +425,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._state = PRESSED;
 		this._dragHit = this._hit.hit;
 		this._editing = null;
+		this._pressLogical = entry.view.xToLogical(x);
+		this._pressPrice = entry.view.yToPrice(y);
 		this._remember(drawing);
 		this._pressedDrawing = drawing;
 		return true;
@@ -465,6 +502,31 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		} else {
 			this._setHovered(null, HIT_NONE);
 		}
+	}
+
+	/**
+	 * Called in every frame once the geometry is current. When the view moved under a resting pointer
+	 * (the chart follows new bars, or the price range changed), the drawing being dragged or placed
+	 * goes to where the pointer is now, in the frame that moved the view.
+	 */
+	public keepUnderPointer(): void {
+		const drawing = this._editing;
+		if (drawing === null) {
+			return;
+		}
+		const view = this._viewOf(drawing.priceScaleId);
+		if (view.version === this._heldView) {
+			return;
+		}
+		if (this._state === DRAGGING) {
+			this._dragTo(this._heldX, this._heldY);
+		} else if (this._state === PLACING) {
+			this._follow(this._heldX, this._heldY);
+		} else {
+			return;
+		}
+		// The overlay is drawn right after this.
+		drawing.update(view, this._bounds);
 	}
 
 	/** Keys while the chart has the focus. Returns true when the key was used. */
@@ -642,9 +704,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._emit('selected', drawing);
 	}
 
-	/** Index and price of a point placed at `(x, y)`: the bar under it, and its price or a magnet's. */
+	/**
+	 * Index and price of a point placed at `(x, y)`: the bar under it, and its price or a magnet's. Of
+	 * the many bars under a pixel of a chart zoomed far out, it is one whose time is held.
+	 */
 	private _pointAt(x: number, y: number, view: PaneViewState, snap: boolean, out: Float64Array, at: number): boolean {
-		const index = Math.round(view.xToLogical(x));
+		const index = this._host.barAt(Math.round(view.xToLogical(x)));
 		const time = view.logicalToTime(index);
 		const price = snap ? this._host.snapPrice(index, y, view) : view.yToPrice(y);
 		if (time !== time || price !== price) {
@@ -679,6 +744,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			zIndex: this._zMax + 1,
 		});
 		const drawing = new Drawing(this, state);
+		this._hold(x, y, view);
 		this._placed = 1;
 		this._state = PLACING;
 		this._beginEdit(drawing, view);
@@ -712,6 +778,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			return;
 		}
 		const view = this._viewOf(drawing.priceScaleId);
+		this._hold(x, y, view);
 		const point = this._point;
 		if (!this._pointAt(x, y, view, true, point, 0)) {
 			return;
@@ -782,6 +849,13 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 	}
 
+	/** Notes where the pointer holds the edited drawing (see `keepUnderPointer`). */
+	private _hold(x: number, y: number, view: PaneViewState): void {
+		this._heldX = x;
+		this._heldY = y;
+		this._heldView = view.version;
+	}
+
 	/** Moves the dragged drawing, or its dragged point, for the pointer at `(x, y)`. */
 	private _dragTo(x: number, y: number): void {
 		const drawing = this._editing;
@@ -790,6 +864,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		const view = this._viewOf(drawing.priceScaleId);
 		const times = this._host.times;
+		this._hold(x, y, view);
 		if (this._dragHit > HIT_BODY) {
 			const point = this._point;
 			if (!this._pointAt(x, y, view, true, point, 0)) {
@@ -798,19 +873,43 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			times.seed(point[1]!, point[0]!);
 			drawing.moveHandle(this._dragHit - 1, point[1]!, point[2]!);
 		} else {
-			// The whole drawing moves by whole bars, and by the pointer's distance on the price axis.
-			const shift = Math.round(view.xToLogical(x) - view.xToLogical(this._pressX));
-			const dy = y - this._pressY;
+			// The whole drawing moves by whole bars, and by the pointer's distance on the price axis, from
+			// what was pressed rather than from where that was: the view may have moved since.
+			const shift = Math.round(view.xToLogical(x) - this._pressLogical);
+			const dy = y - view.priceToY(this._pressPrice);
+			const targets = this._targets;
 			for (let k = 0; k < drawing.count; k++) {
-				const start = this._startLogical[k]!;
-				const position = start + shift;
-				const time = shift === 0 ? this._startTimes[k]! : view.logicalToTime(position);
-				const price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
+				const at = 2 * k;
+				const position = this._startLogical[k]! + shift;
+				const start = this._startTimes[k]!;
+				let time = shift === 0 ? start : times.timeAt(position, null);
+				if (time === time) {
+					times.seed(time, position);
+				} else {
+					// The chart holds only the bars around the view, and this point is on none of them. Zoomed
+					// far out it goes to a bar whose time is held; otherwise the usual spacing tells about
+					// when that is, and the engine where that is.
+					const bar = this._host.barAt(position);
+					time = view.logicalToTime(bar);
+					if (time !== time) {
+						time = times.shifted(start, shift);
+					}
+					times.estimate(time, bar);
+				}
+				let price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
+				if (price !== price && drawing.type === 'verticalLine') {
+					// Drawn without its price, which its scale cannot show.
+					price = this._startPrices[k]!;
+				}
 				if (time !== time || price !== price) {
+					// All points move or none does, or the drawing would change its shape.
 					return;
 				}
-				times.seed(time, position);
-				drawing.setPoint(k, time, price);
+				targets[at] = time;
+				targets[at + 1] = price;
+			}
+			for (let k = 0; k < drawing.count; k++) {
+				drawing.setPoint(k, targets[2 * k]!, targets[2 * k + 1]!);
 			}
 		}
 		drawing.pointsChanged();

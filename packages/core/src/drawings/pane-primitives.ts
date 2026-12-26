@@ -145,6 +145,7 @@ export class PanePrimitives {
 				paneLeft: () => this._layout.paneLeft,
 				invalidateOverlay: () => this._invalidate(INVALIDATE_CURSOR),
 				snapPrice: (index, y, view) => this._snapPrice(index, y, view),
+				barAt: index => this._times.nearestHeld(index, this._model.drawn),
 				report,
 			},
 			{
@@ -463,6 +464,7 @@ export class PanePrimitives {
 		if (layers.top.update(bounds, this._viewEpoch)) {
 			updated = true;
 		}
+		this.drawings?.keepUnderPointer();
 		return updated;
 	}
 

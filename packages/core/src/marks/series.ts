@@ -22,7 +22,7 @@ import {
 	type ScatterOptions,
 	defaultMarkOptions,
 } from './options.js';
-import { type ValueMapping, buildPalette, parseColor, setValueMapping } from './palette.js';
+import { type ValueMapping, buildPalette, parseColor, setRangeMapping, setValueMapping } from './palette.js';
 import {
 	HeatmapScratch,
 	type PixelBox,
@@ -38,9 +38,11 @@ import {
 	heatEdge,
 	heatEndTime,
 	heatRowSpan,
+	lowestPositive,
 	drawScatter,
 	drawScatterCells,
 	emptyBox,
+	gridRowAt,
 	makeStamp,
 	pointPixels,
 	priceExtent,
@@ -213,6 +215,8 @@ export interface MarkSeriesHost {
 	scaleChanged(series: MarkSeries): void;
 	/** Asks for the rows the last view needs, without waiting for the frame. */
 	request(series: MarkSeries): void;
+	/** The series was drawn, on the scale of this frame: asks for the rows it needs there. */
+	drawn(series: MarkSeries): void;
 	/** Aborts the datafeed requests of the series: it has new data, or another datafeed. */
 	abortFetches(series: MarkSeries): void;
 	axisOf(series: MarkSeries): PriceAxis;
@@ -368,6 +372,10 @@ export abstract class MarkSeries {
 		if (scaleChanged) {
 			this._host.scaleChanged(this);
 		}
+		if (options.maxMarks !== previous.maxMarks) {
+			// Another level may fit the view: the rows held do not tell.
+			this.window.retry();
+		}
 		this._primitiveHost?.requestUpdate();
 		this._host.optionsChanged(this);
 	}
@@ -424,8 +432,8 @@ export abstract class MarkSeries {
 		if (options !== undefined && 'datafeed' in options) {
 			this.datafeed = options.datafeed ?? null;
 			fetchable = this.datafeed !== null;
-			this._host.abortFetches(this);
 		}
+		this._host.abortFetches(this);
 		this.fetchBackoff = 0;
 		this._host.engine()?.changeMarks(this.engineId, { op: 'set', data, fetchable });
 		this._replaced();
@@ -452,10 +460,17 @@ export abstract class MarkSeries {
 	}
 
 	/**
-	 * The lowest and highest price the series shows in the view, into `out` (`low > high` for none).
-	 * Called once per frame, before the scales are fitted.
+	 * The lowest and highest price the series shows in the view, into `out` (`low > high` for none);
+	 * with `positive`, the lowest above 0, as a logarithmic scale shows no other. Called once per
+	 * frame, before the scales are fitted.
 	 */
-	public abstract extent(out: { low: number; high: number }): void;
+	public abstract extent(out: { low: number; high: number }, positive: boolean): void;
+
+	/**
+	 * The price a percentage or indexed scale without bars counts the changes from: one of the first
+	 * mark in view, as bars count from their first in view. NaN without a mark.
+	 */
+	public abstract basePrice(): number;
 
 	/** Device pixels a mark reaches beyond where its time falls, on either side: the view asks for the times of that many more. */
 	public abstract reach(pixelRatio: number): number;
@@ -465,6 +480,8 @@ export abstract class MarkSeries {
 	/** The picture held is gone (the browser lost the canvas): the next frame draws it again. */
 	public forget(): void {
 		this._gpu.backend?.release();
+		// A layer that takes its image for the last frame's would only move it, or draw what changed.
+		this._gl.stale();
 		this._drawn.fill(Number.NaN);
 	}
 
@@ -734,6 +751,7 @@ export abstract class MarkSeries {
 		this._drawnRevision = window.revision;
 		this._beforeClearDirty();
 		window.clearDirty();
+		host.drawn(this);
 	}
 
 	protected reusePan(_compatible: boolean): boolean {
@@ -744,10 +762,12 @@ export abstract class MarkSeries {
 	protected _setValueMapping(mapping: ValueMapping): void {
 		const options = this.seriesOptions;
 		const window = this.window;
-		setValueMapping(
+		setRangeMapping(
 			mapping,
-			options.valueMin ?? window.valueMin,
-			options.valueMax ?? window.valueMax,
+			options.valueMin,
+			options.valueMax,
+			window.valueMin,
+			window.valueMax,
 			options.valueScale === 'log',
 		);
 	}
@@ -1073,11 +1093,40 @@ export class ScatterSeries extends MarkSeries implements ScatterSeriesApi {
 	 * so the extremes of every `EXTENT_BLOCK` rows are taken once: a pan then reads a few hundred
 	 * numbers and the rows at the two ends of the view, not every point.
 	 */
-	public extent(out: { low: number; high: number }): void {
+	public extent(out: { low: number; high: number }, positive: boolean): void {
 		const window = this.window;
 		const halfStep = window.level > 0 ? window.timeStep * 0.5 : 0;
 		const from = window.lowerBound(this.viewFrom - halfStep);
 		const to = Math.max(from, window.upperBound(this.viewTo + halfStep));
+		this._extent(out, from, to);
+		if (positive && out.low <= 0) {
+			out.low = this._lowestPositive(from, to);
+		}
+	}
+
+	/** The lowest price above 0 of rows `[from, to)`, whose blocks `_extent` just brought up to date. */
+	private _lowestPositive(from: number, to: number): number {
+		const window = this.window;
+		const bounds = window.bounds.length > 0 ? window.bounds : null;
+		let low = Infinity;
+		for (let row = from; row < to;) {
+			const block = Math.floor(row / EXTENT_BLOCK);
+			const end = Math.min(to, (block + 1) * EXTENT_BLOCK);
+			const whole = end - row === EXTENT_BLOCK && block < this._blocks && this._blockLow[block]! > 0;
+			low = Math.min(low, whole ? this._blockLow[block]! : lowestPositive(window.price, bounds, row, end));
+			row = end;
+		}
+		return low;
+	}
+
+	public basePrice(): number {
+		const window = this.window;
+		const row = window.lowerBound(this._host.map.time(0));
+		return row < window.count ? window.price[row]! : Number.NaN;
+	}
+
+	private _extent(out: { low: number; high: number }, from: number, to: number): void {
+		const window = this.window;
 		const bounded = window.bounds.length > 0;
 		if (window.version !== this._blocksVersion || (bounded && window.revision !== this._blocksRevision)) {
 			this._blocksVersion = window.version;
@@ -1295,12 +1344,7 @@ export class ScatterSeries extends MarkSeries implements ScatterSeriesApi {
 			this._densityScale.setExact(this._densityPeak);
 		} else {
 			const mapping = this._densityMapping;
-			setValueMapping(
-				mapping,
-				options.valueMin ?? 1,
-				options.valueMax ?? this._densityPeak,
-				options.valueScale === 'log',
-			);
+			setRangeMapping(mapping, options.valueMin, options.valueMax, 1, this._densityPeak, options.valueScale === 'log');
 			this._densityScale.set(mapping);
 		}
 		const surface = this.surface;
@@ -1468,8 +1512,7 @@ export class HeatmapSeries extends MarkSeries implements HeatmapSeriesApi {
 		}
 		const column = window.upperBound(time) - 1;
 		// The column's cells from the grid row of its first one.
-		const row =
-			Math.floor((price - window.priceStart) / window.priceStep) - (column < 0 ? 0 : window.cellOffset(column));
+		const row = gridRowAt(price, window.priceStart, window.priceStep) - (column < 0 ? 0 : window.cellOffset(column));
 		if (column < 0 || !(row >= 0 && row < window.cellLength(column))) {
 			return null;
 		}
@@ -1489,7 +1532,16 @@ export class HeatmapSeries extends MarkSeries implements HeatmapSeriesApi {
 		return this._host.map.spacing / 2 + 1;
 	}
 
-	public extent(out: { low: number; high: number }): void {
+	public basePrice(): number {
+		// The middle of the column: a book has no price of its own but the one it is around.
+		const window = this.window;
+		const column = Math.max(0, window.upperBound(this._host.map.time(0)) - 1);
+		return column < window.count
+			? window.priceStart + (window.cellOffset(column) + window.cellLength(column) / 2) * window.priceStep
+			: Number.NaN;
+	}
+
+	public extent(out: { low: number; high: number }, positive: boolean): void {
 		const window = this.window;
 		out.low = Infinity;
 		out.high = -Infinity;
@@ -1502,6 +1554,11 @@ export class HeatmapSeries extends MarkSeries implements HeatmapSeriesApi {
 			if (this._span.high > this._span.low) {
 				out.low = window.priceStart + this._span.low * window.priceStep;
 				out.high = window.priceStart + this._span.high * window.priceStep;
+				if (positive && out.low <= 0) {
+					// The lowest edge above 0: the cell under it has no lower end on such a scale.
+					const { priceStart, priceStep } = window;
+					out.low = priceStart + (gridRowAt(0, priceStart, priceStep) + 1) * priceStep;
+				}
 			}
 		}
 	}

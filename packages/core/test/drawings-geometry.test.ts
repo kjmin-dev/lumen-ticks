@@ -39,6 +39,7 @@ const owner: DrawingOwner = {
 	reorder: () => {},
 	remove: () => {},
 	zRange: () => ({ min: 0, max: 0 }),
+	outermost: () => null,
 };
 
 /** A drawing with points given as (bar, price), updated for `view`. */

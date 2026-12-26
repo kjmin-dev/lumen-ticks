@@ -75,8 +75,10 @@ edge of the bar their time falls on.
 
 **Colors.** `palette` is the name of a built-in palette (`viridis`, `inferno`, `turbo`, `greys`,
 `heat`, `blue-red`) or an array of colors from the lowest value to the highest. The lowest and
-highest are those the series has held since its last `setData`, so colors do not shift while the
-view moves; `valueMin` and `valueMax` fix them instead, and `valueScale: 'log'` spreads the palette
+highest are those the series has held since its last `setData` (infinite ones aside, which take the
+color of their end), so colors do not shift while the
+view moves; `valueMin` and `valueMax` fix them instead (values beyond an end you fix take its color,
+also while every value is beyond it), and `valueScale: 'log'` spreads the palette
 over the logarithm of the values. Colors are written `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`,
 `rgba()` or `transparent` (the chart writes the pixels itself, so CSS color names are not read),
 and may be translucent, as the first colors of `heat` are; `opacity` applies to the whole series.
@@ -94,8 +96,11 @@ pixel.
 
 **Autoscale.** A scatter's points in view take part in the autoscale of its price scale, like the
 values of a line. A heatmap's grid does not by default, so the book follows the candles instead of
-squeezing them; `autoscale` changes either. A series alone on its scale is fitted whatever the
-option says.
+squeezing them; `autoscale` changes either. A series alone on its scale (no visible series of bars,
+and no other marks that autoscale) is fitted whatever the option says, and again as its data or the
+view change. A logarithmic scale is fitted to the prices above 0. A percentage or indexed scale counts
+from its first series of bars, as for lines; without bars in view, from the first mark in view of the
+first heatmap or scatter on it: the price of a point, the middle of a column.
 
 **Many marks.** The engine sends a window around the view to the selected renderer. Each renderer uses the same levels of detail.
 

@@ -30,7 +30,7 @@ midnights through daylight saving changes, hourly labels stay on the hour (half-
 offsets included), and on a fine grid the hour repeated when the clocks go back is labeled again.
 The crosshair's time label shows the same wall-clock time. Daily and longer bars (at least 20 hours
 apart) are dates and keep their UTC date in every zone, as TradingView's datafeed convention stamps
-daily bars at 00:00 UTC.
+daily bars at 00:00 UTC. A chart with a single bar takes it for a daily one if it is at 00:00 UTC.
 
 Converting a time is a lookup in a table of the zone's offset changes, not an `Intl` call. The table
 is built when a zone is first shown, for the bars around the view, and grows as the view moves: `Intl`
@@ -50,5 +50,6 @@ least 6 CSS pixels wide. Without hours there is no schedule: the market never cl
 locale, or a malformed schedule, throws a `RangeError` and changes nothing.
 
 `localization.locale` takes month names, dates and the clock from a locale (each distinct label is
-formatted once); `tickMarkFormatter(time, kind, wall)` and `timeFormatter(time, wall)` replace the
+formatted once). Dates are Gregorian, in the language and digits of the locale, also where it has a
+calendar with other months (`fa-IR`); `tickMarkFormatter(time, kind, wall)` and `timeFormatter(time, wall)` replace the
 built-in labels, where `wall` is the wall-clock time to read with `getUTC*`.

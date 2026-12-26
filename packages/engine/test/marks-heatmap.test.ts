@@ -152,6 +152,23 @@ describe('HeatmapStore', () => {
 		expect(store.total(1)).toBe(0);
 	});
 
+	it('selects a level by the columns in view, not by those a gap in trading brings into the margin', () => {
+		const store = new HeatmapStore();
+		// Two days of 4,000 columns a second apart. The night between them takes no room on the screen.
+		const day = 86_400_000;
+		const columns = heat(8000, 1);
+		columns.time.set(columns.time.map((_, i) => Math.floor(i / 4000) * day + (i % 4000) * 1000));
+		drain(store.set(columns));
+		// The last 1,000 columns of the first day and the first 1,000 of the second, on 1,000 pixels.
+		const [viewFrom, viewTo] = [3_000_000, day + 1_000_000];
+		const span = viewTo - viewFrom;
+		const view = request(viewFrom - span, viewTo + span, span / 1000);
+		expect(store.select(view)).toEqual({ level: 1, start: 0, end: 2000 });
+		expect(store.select({ ...view, viewFrom, viewTo })).toEqual({ level: 0, start: 0, end: 8000 });
+		// Hardly a column in view: those beside it tell.
+		expect(store.select({ ...view, viewFrom: viewFrom - span, viewTo: 3000 }).level).toBe(1);
+	});
+
 	it('selects the coarsest level that still has a column per pixel', () => {
 		const store = new HeatmapStore();
 		const count = 40_000;

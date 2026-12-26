@@ -199,6 +199,24 @@ describe('pointer input and layout reads', () => {
 		expect(set.to).toBeCloseTo(1200, 6);
 	});
 
+	it('ends a drag whose release the page never saw once the pointer moves with no button down', () => {
+		pointer('pointerdown', 300, 150, { button: 0, buttons: 1 });
+		pointer('pointermove', 330, 150, { buttons: 1 });
+		runFrames();
+		const offset = scale().rightOffset;
+		// A context menu or a dialog took the `pointerup`.
+		pointer('pointermove', 400, 150, { buttons: 0 });
+		pointer('pointermove', 450, 150, { buttons: 0 });
+		runFrames();
+		expect(scale().rightOffset).toBe(offset);
+		// The pointer hovers again, and the next press pans as ever.
+		expect(crosshair()).toMatchObject({ _crosshairX: 450, _crosshairVisible: true });
+		pointer('pointerdown', 300, 150, { button: 0, buttons: 1 });
+		pointer('pointermove', 360, 150, { buttons: 1 });
+		runFrames();
+		expect(scale().rightOffset).toBeCloseTo(offset - 60 / scale().barSpacing, 9);
+	});
+
 	it('pinches around the middle of two touches and keeps scrolling after a flick', () => {
 		left = 30;
 		// Each finger moves in an event of its own, so the pinch is two zooms around two middles.

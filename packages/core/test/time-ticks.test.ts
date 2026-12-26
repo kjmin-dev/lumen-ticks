@@ -35,6 +35,35 @@ function ticksFor(
 	return result;
 }
 
+/** Bars a random time apart, `mean` on average, as ticks or the minutes of a thinly traded symbol are. */
+function irregular(count: number, unit: number, mean: number): Float64Array {
+	let state = 7;
+	let t = Date.UTC(2024, 5, 3);
+	return Float64Array.from({ length: count }, () => {
+		state = (state * 1664525 + 1013904223) >>> 0;
+		t += unit * Math.max(1, Math.round((-Math.log(1 - state / 4294967296) * mean) / unit));
+		return t;
+	});
+}
+
+/** Pans a view of `width` bars bar by bar; how often a label well inside it was gone from its bar afterwards. */
+function moves(time: Float64Array, width: number, barsPerLabel: number, pans: number): number {
+	const ticks = new TimeTicks();
+	let before: number[] = [];
+	let moved = 0;
+	for (let from = 1000; from <= 1000 + pans; from++) {
+		ticks.update(time, from, from + width, barsPerLabel);
+		const now = Array.from(ticks.position.subarray(0, ticks.count));
+		const inside = (position: number): boolean =>
+			position >= from + 2 * barsPerLabel && position < from + width - 2 * barsPerLabel;
+		if (before.some(position => inside(position) && !now.includes(position))) {
+			moved++;
+		}
+		before = now;
+	}
+	return moved;
+}
+
 describe('calendar', () => {
 	it('agrees with Date over several centuries', () => {
 		for (let days = -150_000; days <= 150_000; days += 37) {
@@ -148,6 +177,38 @@ describe('TimeTicks', () => {
 		}
 	});
 
+	it.each([
+		['ticks', irregular(8000, 1, 1000)],
+		['minutes without trades left out', irregular(8000, MINUTE, 5 * MINUTE)],
+	])('keeps labels on the same bars while scrolling irregular bars: %s', (_, time) => {
+		// A change of the interval the data comes at may still ask for another step now and then.
+		expect(moves(time, 91, 12, 2000)).toBeLessThan(40);
+		expect(moves(time, 200, 12, 2000)).toBeLessThan(40);
+		expect(moves(time, 600, 40, 2000)).toBeLessThan(40);
+	});
+
+	it('takes the interval of weekday bars from the days between them, wherever the view starts', () => {
+		const time = Float64Array.from({ length: 8000 }, (_, i) => (Math.floor(i / 5) * 7 + (i % 5) + 4) * DAY);
+		expect(moves(time, 600, 40, 1000)).toBe(0);
+	});
+
+	it('labels no more than a few bars per label on irregular bars either', () => {
+		const time = irregular(1_000_000, 1, 1000);
+		let made = 0;
+		const format = new TimeFormat(
+			'',
+			() => {
+				made++;
+				return null;
+			},
+			null,
+		);
+		const ticks = ticksFor(time, 500_000, 900_000, 400_000 / 12, undefined, null, format);
+		expect(ticks.length).toBeGreaterThan(3);
+		expect(ticks.length).toBeLessThanOrEqual(13);
+		expect(made).toBeLessThan(80);
+	});
+
 	it('returns nothing for an empty range', () => {
 		expect(ticksFor(new Float64Array(0), 0, 0, 10)).toEqual([]);
 	});
@@ -247,6 +308,21 @@ describe('TimeTicks in a time zone', () => {
 		// A level of detail of minute bars has buckets far apart, but its bars are not dates.
 		ticks.update(time, 0, time.length, 20, newYork, null, undefined, 1440);
 		expect(ticks.dates).toBe(false);
+	});
+
+	it('takes a single bar at 00:00 UTC for a daily one', () => {
+		const ticks = new TimeTicks();
+		const update = (time: number[], from: number, rowBars = 1): [boolean, string | undefined] => {
+			ticks.update(Float64Array.from(time), from, from + 1, 20, newYork, null, undefined, rowBars);
+			return [ticks.dates, ticks.labels[0]];
+		};
+		const day = Date.UTC(2024, 5, 3);
+		expect(update([day], 0)).toEqual([true, '3']);
+		expect(update([day + 90 * MINUTE], 0)).toEqual([false, '2']);
+		expect(update([day], 0, 16)[0]).toBe(false);
+		// The bar before says more than the time does.
+		expect(update([day - DAY, day], 1)[0]).toBe(true);
+		expect(update([day - MINUTE, day], 1)[0]).toBe(false);
 	});
 
 	it('costs no Intl call once the zone covers the bars', () => {
@@ -372,6 +448,19 @@ describe('TimeFormat', () => {
 			}).format(Date.UTC(2024, 2, 1, 14, 5)),
 		);
 		expect(() => new TimeFormat('not a locale!', null, null)).toThrow(RangeError);
+	});
+
+	it('shows Gregorian dates in the words and digits of a locale with another calendar', () => {
+		const day = Date.UTC(2024, 8, 10);
+		const persian = new TimeFormat('fa-IR', null, null);
+		// The 20th of Shahrivar in the Persian calendar.
+		expect(persian.label(0, day, WEIGHT_DAY, false)).toBe('۱۰');
+		expect(persian.label(0, day, WEIGHT_MONTH, false)).toBe('سپتامبر');
+		expect(persian.crosshair(0, day)).toContain('۲۰۲۴');
+		// The Thai calendar has the same days and months, and years of its own.
+		const thai = new TimeFormat('th-TH', null, null);
+		expect(thai.label(0, day, WEIGHT_DAY, false)).toBe('10');
+		expect(thai.crosshair(0, day)).toContain('2567');
 	});
 
 	it('hands labels to the application formatters, falling back on null', () => {

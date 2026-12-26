@@ -7,9 +7,12 @@ import {
 	DRAWING_STATE_VERSION,
 	type Datafeed,
 	type DrawingInput,
+	type IndicatorInfo,
 	type SeriesRenderer,
+	type SeriesState,
 } from '@lumen-ticks/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { planRestore } from '../src/state';
 import { MINUTE, TestChart, candles } from './drawing-helpers';
 
 const charts: TestChart[] = [];
@@ -483,6 +486,35 @@ describe('chart state', () => {
 			expect(t.chart.timeScale().getVisibleLogicalRange()!.to).toBeCloseTo(4999.5, 1);
 		});
 
+		it('waits for a second bar when the first load is a single one', async () => {
+			const t = testChart();
+			const series = t.chart.addSeries('candlestick', { id: 'main' });
+			t.chart.restoreState({
+				version: 1,
+				view: { timeRange: { from: -20 * MINUTE, to: 5 * MINUTE }, priceRanges: {} },
+			});
+			series.setData(candles(1));
+			await t.settle();
+			// The bars have about the width new charts give them, not the least there is.
+			const first = t.chart.timeScale().getVisibleLogicalRange()!;
+			expect(first.to - first.from).toBeLessThan(640 / t.chart.options().timeScale.barSpacing);
+			// Still the view of the chart, for a state saved meanwhile.
+			expect(t.chart.saveState().view!.timeRange).toEqual({ from: -20 * MINUTE, to: 5 * MINUTE });
+			series.update({ time: MINUTE, open: 100, high: 101, low: 99, close: 100 });
+			await t.settle();
+			const range = t.chart.timeScale().getVisibleLogicalRange()!;
+			expect(range.from).toBeCloseTo(-20, 6);
+			expect(range.to).toBeCloseTo(5, 6);
+		});
+
+		it('saves no times for the view of a single bar', async () => {
+			const t = testChart();
+			t.chart.addSeries('candlestick', { id: 'main' }).setData(candles(1));
+			await t.settle();
+			expect(t.chart.saveState().view!.timeRange).toBeNull();
+			expect(t.chart.timeScale().getVisibleRange()).toBeNull();
+		});
+
 		it('gives way to a view set after the restore', async () => {
 			const { state } = await configured();
 			const t = testChart();
@@ -692,6 +724,71 @@ describe('chart state', () => {
 			expect(t.frames.length).toBe(frames);
 		});
 
+		it.each(['constructor', '__proto__', 'toString'])(
+			'takes "%s" as the id of a price scale like any other',
+			async id => {
+				const t = testChart();
+				t.chart.addSeries('candlestick', { id: 'main' }).setData(candles(1000));
+				await t.settle();
+				const state = stored(t.chart.saveState());
+				const main = state.series![0] as SeriesState;
+				state.series!.push({ ...main, id: 'other', options: { ...main.options, priceScaleId: id } });
+				state.drawings = [
+					{ ...t.chart.drawings().add(DRAWINGS[0]!).toJSON(), id: 'elsewhere', priceScaleId: id },
+					{ ...t.chart.drawings().get('trend')!.toJSON(), id: 'here' },
+				];
+				t.chart.restoreState(state);
+				seriesById(t.chart, 'other').setData(candles(1000));
+				t.chart.timeScale().setVisibleLogicalRange({ from: 900, to: 999 });
+				t.clearCalls();
+				await t.settle();
+				expect(t.pane.length).toBeGreaterThan(0);
+				expect(
+					t.chart
+						.drawings()
+						.list()
+						.map(drawing => drawing.id),
+				).toEqual(['elsewhere', 'here']);
+				expect(t.chart.priceScale(id).getVisibleRange()).toEqual(t.chart.priceScale().getVisibleRange());
+				expect(t.chart.priceScale(id).options().visible).toBe(false);
+				expect(stored(t.chart.saveState()).series!.map(series => series.options.priceScaleId)).toEqual(['default', id]);
+			},
+		);
+
+		it('keeps the price scales of a state that also has a key named __proto__', () => {
+			const t = testChart();
+			const scales = '{"__proto__":{"visible":true},"rsi":{"visible":true}}';
+			t.chart.restoreState(
+				JSON.parse(`{"version":1,"options":{"__proto__":{"theme":"dark"},"priceScales":${scales}}}`),
+			);
+			expect(Object.keys(t.chart.options().priceScales)).toEqual(['rsi']);
+			expect(t.chart.options().theme).toBe('light');
+			t.chart.applyOptions(JSON.parse(`{"priceScales":${scales.replace('rsi', 'cmp')}}`));
+			expect(Object.keys(t.chart.options().priceScales)).toEqual(['rsi', 'cmp']);
+			expect(({} as { visible?: boolean }).visible).toBeUndefined();
+		});
+
+		it('reads the parameters and outputs of an indicator by name only where the state sets them', () => {
+			const info = {
+				name: 'odd',
+				params: [{ name: 'constructor', default: 3 }],
+				inputs: ['close'],
+				outputs: [{ name: 'valueOf' }],
+			} as unknown as IndicatorInfo;
+			const plan = planRestore(
+				{ version: 1, indicators: [{ id: 'a', name: 'odd', source: { series: 'main' }, params: {}, outputs: {} }] },
+				undefined,
+				{
+					definition: () => info,
+					seriesIds: () => ['main'],
+					markKinds: () => new Map(),
+					outputDefaults: () => ({ color: '#123456' }) as never,
+				},
+			);
+			expect(Object.entries(plan.indicators![0]!.params)).toEqual([['constructor', 3]]);
+			expect(Object.entries(plan.indicators![0]!.outputs)).toEqual([['valueOf', { color: '#123456' }]]);
+		});
+
 		it('refuses a part that is no part of a state', async () => {
 			const { t, state } = await configured();
 			expect(() => t.chart.restoreState(state, { parts: ['drawing' as 'drawings'] })).toThrow(
@@ -775,6 +872,74 @@ describe('chart state', () => {
 		expect(t.chart.priceScale('rsi').options()).toMatchObject({ visible: true, position: 'left', autoScale: false });
 		expect(t.chart.indicators()[0]!.output().options().color).toBe('#7e57c2');
 		expect(t.chart.drawings().get('d-1')!.points()).toEqual([{ time: 1767225600000, price: 187.5 }]);
+	});
+
+	describe('what goes on a chart can be saved and restored', () => {
+		const POINT = { type: 'horizontalLine' as const, points: [{ time: 950 * MINUTE, price: 100 }] };
+
+		const wrongOptions: [unknown, string][] = [
+			[{ lineStyle: 'dashdot' }, 'options.lineStyle must be one of solid, dotted, dashed'],
+			[{ lineWidth: Number.NaN }, 'options.lineWidth must be a finite number'],
+			[{ text: null }, 'options.text must be a string'],
+			[{ levels: [0, null] }, 'options.levels must be an array of finite numbers'],
+			[{ locked: 'yes' }, 'options.locked must be a boolean'],
+		];
+
+		it.each([
+			[{ id: 7 }, 'id must be a string'],
+			[{ pane: 1 }, 'pane must be 0: the chart has one pane'],
+			[{ zIndex: Number.NaN }, 'zIndex must be a finite number'],
+			[{ priceScaleId: 7 }, 'priceScaleId must be a string'],
+			[{ options: 'red' }, 'options must be an object'],
+			...wrongOptions.map(([options, reason]): [object, string] => [{ options }, reason]),
+		])('refuses a drawing with %o', (wrong, reason) => {
+			const drawings = testChart().chart.drawings();
+			expect(() => drawings.add({ ...POINT, ...wrong } as DrawingInput)).toThrow(
+				`lumen-ticks: invalid drawing: ${reason}`,
+			);
+			expect(drawings.list()).toEqual([]);
+		});
+
+		it.each(wrongOptions)('refuses to change a drawing to, or start a tool with, %o', (wrong, reason) => {
+			const drawings = testChart().chart.drawings();
+			expect(() => drawings.startTool('trendLine', wrong as never)).toThrow(reason);
+			expect(drawings.activeTool()).toBeNull();
+			const line = drawings.add(POINT);
+			const before = line.toJSON();
+			const changed: string[] = [];
+			drawings.subscribe('changed', drawing => changed.push(drawing.id));
+			expect(() => line.applyOptions({ color: '#ff0000', ...(wrong as object) })).toThrow(reason);
+			expect(line.toJSON()).toEqual(before);
+			expect(changed).toEqual([]);
+		});
+
+		it('gives a drawing without an id or a scale one of each, and ignores options it does not know', () => {
+			const t = testChart();
+			const options = { color: '#ff0000', width: 4, text: undefined };
+			const line = t.chart.drawings().add({ ...POINT, id: '', priceScaleId: '', options });
+			expect(line.id).not.toBe('');
+			expect(line.toJSON().priceScaleId).toBe('default');
+			expect('width' in line.options()).toBe(false);
+			line.applyOptions({ lineWidth: 5, width: 4 } as never);
+			expect(line.options()).toMatchObject({ color: '#ff0000', lineWidth: 5, text: '' });
+			const state = stored(t.chart.saveState());
+			t.chart.drawings().clear();
+			t.chart.restoreState(state);
+			expect(stored(t.chart.saveState()).drawings).toEqual(state.drawings);
+		});
+
+		it('leaves options of series and outputs a restore would refuse out of the state', () => {
+			const t = testChart();
+			const series = t.chart.addSeries('line', { id: 'main', lineWidth: Number.NaN, color: '#ff0000' });
+			series.applyOptions({ lineStyle: 'dashdot' as never });
+			series.addIndicator('sma', { id: 'average', outputs: { value: { lineWidth: Infinity, color: '#00ff00' } } });
+			const state = stored(t.chart.saveState());
+			expect(state.series![0]!.options).toMatchObject({ color: '#ff0000', lineWidth: 2, lineStyle: 'solid' });
+			expect(state.indicators![0]!.outputs.value).toMatchObject({ color: '#00ff00', lineWidth: 1.5 });
+			const other = testChart();
+			other.chart.restoreState(state);
+			expect(stored(other.chart.saveState())).toEqual(state);
+		});
 	});
 
 	describe('what cannot be saved', () => {

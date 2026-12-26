@@ -50,7 +50,11 @@ interface Job {
 	 * the new history reaches them.
 	 */
 	full: boolean;
-	/** First row of the live values before the prepends the job follows. */
+	/**
+	 * First row whose inputs are as they were when the live values were computed: the first row before
+	 * the prepends the job follows, or the row up to which a recomputation of an input changed it
+	 * since, if that is later (see `_inputChanged`).
+	 */
 	oldFirst: number;
 	/**
 	 * Decided when the job starts. Rows `[first, to)` are recomputed, where `first` is the first row
@@ -91,8 +95,11 @@ interface Instance {
 	job: Job | null;
 	/** First row whose values changed in the tick batch being applied. */
 	changed: number;
-	/** First row from which the last recomputation left the values unchanged (Infinity: none). */
-	unchangedFrom: number;
+	/**
+	 * A recomputation was given up: the live values belong to older inputs or parameters, so the
+	 * next one cannot keep any of them.
+	 */
+	outdated: boolean;
 	read: InputReader;
 }
 
@@ -333,7 +340,7 @@ export class IndicatorEngine {
 				runner: null,
 				job: null,
 				changed: Infinity,
-				unchangedFrom: Infinity,
+				outdated: false,
 				read: (input, from, to, out, offset) => this._readInput(created, input, from, to, out, offset),
 			};
 			instance = created;
@@ -437,15 +444,16 @@ export class IndicatorEngine {
 
 	/**
 	 * Rows `[from, to)` could not be fetched again. A recomputation waiting for them is given up:
-	 * the values on screen stay, and the next change tries again.
+	 * the values on screen stay, and the next change computes all of them again.
 	 */
 	public rowsFailed(from: number, to: number): void {
 		for (const instance of this._instances) {
 			const waiting = instance.job?.waiting ?? NaN;
 			if (waiting >= from && waiting < to) {
 				instance.job = null;
+				instance.outdated = true;
 				// Readers cannot assume these values settled anywhere.
-				instance.unchangedFrom = Infinity;
+				this._inputChanged(instance, Infinity);
 			}
 		}
 	}
@@ -546,7 +554,13 @@ export class IndicatorEngine {
 			if (from < runner.position) {
 				// A correction of a committed row, recomputed here if it is recent and its rows are all held.
 				const start = (from >> CHUNK_SHIFT) << CHUNK_SHIFT;
-				if (job !== null || end - start > SYNC_ROWS || !host.ensure(start, end, start) || !runner.rewind(from)) {
+				if (
+					job !== null ||
+					instance.outdated ||
+					end - start > SYNC_ROWS ||
+					!host.ensure(start, end, start) ||
+					!runner.rewind(from)
+				) {
 					this._schedule(instance, NaN);
 					continue;
 				}
@@ -555,8 +569,8 @@ export class IndicatorEngine {
 			}
 			this._advance(runner, instance.store, end);
 			instance.changed = from;
-			this._ensureLevels(instance.pyramid, instance.store);
 			this._refreshLevels(instance.pyramid, instance.store, from, end);
+			this._ensureLevels(instance.pyramid, instance.store);
 			this._specs(instance, from, end, specs, levels);
 		}
 	}
@@ -631,6 +645,28 @@ export class IndicatorEngine {
 		this._copy(entry.instance, entry.index, level, start, start + count, data, count, offset);
 	}
 
+	/** Ids of the derived series. */
+	public outputs(): number[] {
+		return [...this._byOutput.keys()];
+	}
+
+	/** The last value of a derived series in the chunk that ends before row `end`; NaN without one. */
+	public latest(series: number, end: number): number {
+		const entry = this._byOutput.get(series);
+		const store = entry?.instance.store ?? null;
+		if (entry === undefined || store === null || store.length === 0) {
+			return NaN;
+		}
+		const last = Math.min(end, store.end) - 1;
+		for (let row = last; row >= Math.max(store.first, (last >> CHUNK_SHIFT) << CHUNK_SHIFT); row--) {
+			const value = store.value(entry.index, row);
+			if (value === value) {
+				return value;
+			}
+		}
+		return NaN;
+	}
+
 	// Internals
 
 	/** Resolves which instance each input reads. An input may only read an instance created earlier. */
@@ -651,6 +687,10 @@ export class IndicatorEngine {
 	 * whose inputs changed anywhere.
 	 */
 	private _schedule(instance: Instance, oldFirst: number): void {
+		if (instance.outdated) {
+			// Splicing into values of other parameters would leave one output with two of them.
+			oldFirst = NaN;
+		}
 		const job = instance.job;
 		if (job === null) {
 			instance.job = {
@@ -687,8 +727,7 @@ export class IndicatorEngine {
 
 	/**
 	 * Decides, as a job starts (the jobs of its inputs are done), what it recomputes: see `Job.to` and
-	 * `Job.converge`. Its inputs are unchanged from the old first row on, or from where the indicators
-	 * it reads stopped changing, whichever is later.
+	 * `Job.converge`.
 	 */
 	private _plan(instance: Instance, job: Job): void {
 		job.to = Infinity;
@@ -696,15 +735,7 @@ export class IndicatorEngine {
 		if (job.full || instance.store === null || instance.runner === null) {
 			return;
 		}
-		let unchanged = job.oldFirst;
-		for (const source of instance.sources) {
-			if (source !== null && source.unchangedFrom > unchanged) {
-				unchanged = source.unchangedFrom;
-			}
-		}
-		if (unchanged === Infinity) {
-			return;
-		}
+		const unchanged = job.oldFirst;
 		if (instance.definition.windowed === true) {
 			const to = chunkCeil(unchanged + instance.definition.lookback(instance.params));
 			// Near the end of the data, splicing would reach the tail: recompute everything instead.
@@ -775,8 +806,8 @@ export class IndicatorEngine {
 			}
 			runner.provisional();
 			this._put(runner, store, end - 1, end);
-			this._ensureLevels(pyramid, store);
 			this._refreshLevels(pyramid, store, Math.min(from, end - 1), end);
+			this._ensureLevels(pyramid, store);
 			this._swap(instance, runner, store, pyramid);
 			return;
 		}
@@ -841,9 +872,29 @@ export class IndicatorEngine {
 		instance.pyramid = pyramid;
 		instance.runner = runner;
 		instance.job = null;
-		instance.unchangedFrom = Infinity;
+		instance.outdated = false;
+		this._inputChanged(instance, Infinity);
 		this._swapped = true;
 		this._fresh.add(instance);
+	}
+
+	/**
+	 * A recomputation changed the values of `instance` before row `to`: the recomputations of its
+	 * readers, which wait for it, have to cover those rows too. It is noted with each of them and not
+	 * with `instance`, whose next recomputation may stop at an earlier row before they start.
+	 */
+	private _inputChanged(instance: Instance, to: number): void {
+		for (const reader of this._instances) {
+			const job = reader.job;
+			if (job === null || !reader.sources.includes(instance)) {
+				continue;
+			}
+			if (to === Infinity) {
+				job.full = true;
+			} else if (job.oldFirst < to) {
+				job.oldFirst = to;
+			}
+		}
 	}
 
 	/** Splices the rows `[first, to)` of a recomputation into the live values, whose rows from `to` on stay. */
@@ -856,10 +907,10 @@ export class IndicatorEngine {
 		}
 		store.write(values, rows, liveFirst - first, rows, liveFirst);
 		instance.runner!.adoptHead(runner, to);
-		this._ensureLevels(instance.pyramid, store);
 		this._refreshLevels(instance.pyramid, store, first, to);
+		this._ensureLevels(instance.pyramid, store);
 		instance.job = null;
-		instance.unchangedFrom = to;
+		this._inputChanged(instance, to);
 		this._swapped = true;
 		this._fresh.add(instance);
 	}
@@ -953,7 +1004,10 @@ export class IndicatorEngine {
 		}
 	}
 
-	/** Gives a pyramid the levels the main timeline needs, each built from the level below. */
+	/**
+	 * Gives a pyramid the levels the main timeline needs, each built from the level below, which
+	 * must hold every bucket of the store by then: refresh the levels there first.
+	 */
 	private _ensureLevels(pyramid: Pyramid, store: ChunkedStore): void {
 		const wanted = levelCount(this._host.end() - this._host.first());
 		while (pyramid.levels.length < wanted) {

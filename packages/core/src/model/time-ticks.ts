@@ -104,28 +104,63 @@ function lowerBound(time: Float64Array, lo: number, hi: number, target: number):
 	return lo;
 }
 
-const SAMPLES = 15;
+/** Most gaps between neighboring bars the typical one is taken from. */
+const SAMPLES = 64;
 const sample = new Float64Array(SAMPLES);
+/** Whether most gaps of the last `typicalInterval` were the same: bars at a fixed interval, whatever their sessions. */
+let even = true;
 
-/** Median spacing between neighboring bars, from a few samples. Robust against session gaps. */
+/**
+ * Median spacing between neighboring bars, from a few samples. Robust against session gaps. The
+ * samples lie on a grid of the column rather than of the view, and reach a view's width back: a pan
+ * by a bar replaces one of them at most. Where bars are spaced irregularly another set of samples
+ * would give another interval, and with it now and then another step for every label.
+ */
 function typicalInterval(time: Float64Array, from: number, to: number): number {
-	const pairs = to - from - 1;
-	if (pairs <= 0) {
+	even = true;
+	if (to - from < 2) {
 		return 0;
 	}
-	const n = Math.min(SAMPLES, pairs);
-	for (let s = 0; s < n; s++) {
-		const position = from + Math.floor((s * pairs) / n);
-		// Insertion sort: at most fifteen values, and nothing is allocated.
+	const start = Math.max(0, 2 * from - to);
+	let stride = 1;
+	while ((to - start) / stride > SAMPLES) {
+		stride *= 2;
+	}
+	let count = 0;
+	for (let position = Math.ceil(start / stride) * stride; position < to - 1; position += stride) {
+		// Insertion sort: at most 64 values, and nothing is allocated.
 		const value = time[position + 1]! - time[position]!;
-		let slot = s;
+		let slot = count++;
 		while (slot > 0 && sample[slot - 1]! > value) {
 			sample[slot] = sample[slot - 1]!;
 			slot--;
 		}
 		sample[slot] = value;
 	}
-	return sample[n >> 1]!;
+	const median = sample[count >> 1]!;
+	let equal = 0;
+	for (let i = 0; i < count; i++) {
+		if (sample[i] === median) {
+			equal++;
+		}
+	}
+	even = 2 * equal >= count;
+	return median;
+}
+
+/** Steps in a block (see `TimeTicks._blockStart`), at the least. */
+const BLOCK = 4;
+
+/** A coarser step whose intervals are made of whole intervals of step `index`. */
+function blockOf(index: number): Step {
+	const step = STEPS[index]!;
+	for (let i = index + 1; i < STEPS.length; i++) {
+		const candidate = STEPS[i]!;
+		if (candidate.span >= BLOCK * step.span && (candidate.kind !== UNIFORM || candidate.size % step.size === 0)) {
+			return candidate;
+		}
+	}
+	return STEPS[STEPS.length - 1]!;
 }
 
 const UTC = timeZone('UTC');
@@ -138,10 +173,20 @@ const BUILT_IN = new TimeFormat('', null, null);
 export const DATE_BARS = 20 * HOUR;
 
 /**
+ * Whether the only bar in view is a date. It has no interval to tell by, so the one before it
+ * does, and for the first bar held its time: daily bars are stamped 00:00 UTC, which one minute in
+ * 1,440 is.
+ */
+function isDate(time: Float64Array, row: number): boolean {
+	return row > 0 ? time[row]! - time[row - 1]! >= DATE_BARS : time[row]! % DAY === 0;
+}
+
+/**
  * Time-axis ticks for the visible bars.
  *
  * Labels sit on bars that start a calendar interval (the first bar at or after each boundary of
- * the chosen step), so they stay on the same bars while the chart scrolls. Boundaries are those of
+ * the chosen step), so they stay on the same bars while the chart scrolls, irregularly spaced ones
+ * too (see `_blockStart`). Boundaries are those of
  * the wall clock in the chart's time zone, through daylight saving changes; with a session
  * schedule, days are trading days and every session start is a boundary too. The work per call is
  * proportional to the number of labels, not to the number of visible bars: each label costs a few
@@ -187,49 +232,59 @@ export class TimeTicks {
 			return;
 		}
 		const interval = typicalInterval(time, from, to);
-		this.dates = interval / rowBars >= DATE_BARS;
+		this.dates = to - from > 1 ? interval / rowBars >= DATE_BARS : rowBars === 1 && isDate(time, from);
 		this._zone = this.dates ? UTC : zone;
 		this._sessions = this.dates ? null : sessions;
 		const target = interval * barsPerLabel;
-		let step = STEPS[STEPS.length - 1]!;
-		for (const candidate of STEPS) {
-			if (candidate.span >= target) {
-				step = candidate;
-				break;
-			}
+		let index = 0;
+		while (index < STEPS.length - 1 && STEPS[index]!.span < target) {
+			index++;
 		}
+		const step = STEPS[index]!;
 		this._step = step;
 		const seconds = step.kind === UNIFORM && step.size < MINUTE;
 		// Evenly spaced data needs about one iteration per label. Data with irregular gaps can put a
 		// bar into many more step intervals than there is room for labels; past this many iterations
 		// the walk jumps straight to the next bar a label could go on.
-		const patience = Math.ceil((to - from) / barsPerLabel) * 4 + 8;
+		// Bars at a fixed interval leave room for a label at every boundary, wherever the walk starts.
+		// Spaced irregularly, which boundaries get one depends on the label before, and so on back.
+		const block = even ? null : blockOf(index);
+		const start = block === null ? from : this._blockStart(time, from, to, block);
+		const patience = Math.ceil((to - start) / barsPerLabel) * 4 + 8;
 		const stride = Math.ceil(barsPerLabel);
 		let lastPosition = -1;
 		let lastWeight = -1;
-		let position = from;
+		let lastOpens = false;
+		let position = start;
 		// The first visible bar is labeled if it starts an interval, not merely because it is visible.
-		let starts = from === 0 || this._begins(time[from - 1]!, time[from]!);
+		let starts = start === 0 || this._begins(time[start - 1]!, time[start]!);
 		// Every iteration moves on by at least one bar, so this bound is never the one that stops a
 		// normal walk.
-		for (let guard = 0; guard <= to - from; guard++) {
+		for (let guard = 0; guard <= to - start; guard++) {
 			const barTime = time[position]!;
 			if (starts) {
+				let kept = true;
 				// The first bar held has no predecessor to compare with. It is shown with its date,
 				// which is what the start of the data needs.
 				const weight = this._weigh(position > 0 ? time[position - 1]! : barTime - DAY, barTime);
-				if (lastPosition >= 0 && position - lastPosition < barsPerLabel) {
-					// Too close to the previous label: the more significant of the two stays.
-					if (weight > lastWeight) {
-						this._set(this.count - 1, position, weight, format.label(barTime, this._labelWall, weight, seconds));
-						lastPosition = position;
-						lastWeight = weight;
-					}
-				} else {
+				// The first bar held starts every block there is.
+				const opens =
+					block !== null &&
+					(position === 0 || this._interval(time[position - 1]!, block) !== this._interval(barTime, block));
+				if (lastPosition < 0 || position - lastPosition >= barsPerLabel) {
 					this._set(this.count, position, weight, format.label(barTime, this._labelWall, weight, seconds));
 					this.count++;
+				} else if (weight > lastWeight || (weight === lastWeight && opens && !lastOpens)) {
+					// Too close to the previous label: the more significant of the two stays, and of two alike
+					// the one that starts a block, from which on labels do not depend on those before.
+					this._set(this.count - 1, position, weight, format.label(barTime, this._labelWall, weight, seconds));
+				} else {
+					kept = false;
+				}
+				if (kept) {
 					lastPosition = position;
 					lastWeight = weight;
+					lastOpens = opens;
 				}
 			}
 			// Continuing from the bar's own interval steps over gaps in one move.
@@ -246,11 +301,51 @@ export class TimeTicks {
 			}
 			starts = true;
 		}
+		if (start < from) {
+			this._dropBefore(from);
+		}
 	}
 
-	/** Step interval of `time`: an index for uniform steps, the interval's start for calendar ones. */
-	private _interval(time: number): number {
-		const step = this._step;
+	/**
+	 * Where a walk over irregularly spaced bars starts, at or before `from`, so that labels stay on
+	 * their bars while the chart scrolls: the first bar of the block (a coarser step) `from` is in,
+	 * the same for every view that starts in it. No further back than a few views, on a grid of the
+	 * column, whatever the block.
+	 */
+	private _blockStart(time: Float64Array, from: number, to: number, block: Step): number {
+		const zone = this._zone;
+		const sessions = this._sessions;
+		const start = this._interval(time[from]!, block);
+		const instant =
+			block.kind === UNIFORM
+				? zone.firstAtOrAfter(start * block.size)
+				: sessions === null
+					? zone.firstAtOrAfter(start)
+					: sessions.dayStart(start / DAY);
+		let reach = 1;
+		while (reach < to - from) {
+			reach *= 2;
+		}
+		const back = Math.max(0, (Math.floor(from / reach) - 1) * reach);
+		return lowerBound(time, back, from, instant);
+	}
+
+	/** Takes out the ticks before `from`, which the walk went through on its way. */
+	private _dropBefore(from: number): void {
+		let dropped = 0;
+		while (dropped < this.count && this.position[dropped]! < from) {
+			dropped++;
+		}
+		this.count -= dropped;
+		for (let i = 0; i < this.count; i++) {
+			this.position[i] = this.position[i + dropped]!;
+			this.weight[i] = this.weight[i + dropped]!;
+			this.labels[i] = this.labels[i + dropped]!;
+		}
+	}
+
+	/** Interval of `step` with `time` in it: an index for uniform steps, the interval's start for calendar ones. */
+	private _interval(time: number, step = this._step): number {
 		if (step.kind === UNIFORM) {
 			return Math.floor(this._zone.wall(time) / step.size);
 		}

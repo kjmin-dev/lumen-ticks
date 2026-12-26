@@ -17,6 +17,8 @@ typed arrays only, so a WASM build can replace a kernel without other changes.
 - `state` is all zeros on a fresh start, and the kernel keeps a flag or a count in it to tell.
 - Missing inputs and undefined outputs (warm-up, gaps) are NaN. Windowed kernels output NaN while
   any row of their window is missing. Cumulative ones skip a missing row and output NaN for it.
+  Averages read an infinite value as a missing one: kept in a running sum it would leave NaN behind
+  once taken out again, for the rest of the chunk or, in a cumulative average, for good.
 - Built-ins: SMA, EMA, WMA, RSI, MACD (macd, signal, histogram), Bollinger bands (upper, middle,
   lower), ATR, Stochastic (k, d), VWAP (anchored to UTC days by default) and rolling highest and
   lowest. EMA-like averages are seeded with the simple average of their first `period` values.

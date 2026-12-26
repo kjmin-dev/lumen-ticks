@@ -106,6 +106,16 @@ function grid(columns: number, rows: number, value: (c: number, r: number) => nu
 	return { priceStart: 90, priceStep: 1, rows, time, values };
 }
 
+/** A point a minute, from the first minute on, at each of `prices`. */
+function minutely(prices: number[]): { time: number; price: number }[] {
+	return prices.map((price, i) => ({ time: i * MINUTE, price }));
+}
+
+/** `n` points a bar apart from bar 120, all at `price`. */
+function level(n: number, price: number): { time: number; price: number }[] {
+	return Array.from({ length: n }, (_, i) => ({ time: (120 + i) * MINUTE, price }));
+}
+
 describe('heatmap and scatter series on a chart', () => {
 	let t: MarksChart;
 
@@ -230,6 +240,19 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(heat.valueAt(104 * MINUTE, 89.9)).toBeNull();
 	});
 
+	it('reads the cell that starts at a price for the price itself', async () => {
+		await withBars();
+		const heat = t.chart.addSeries('heatmap');
+		// The levels of a book, as an application writes them: 95.05 is 95 + 1 * 0.05 but for rounding.
+		heat.setData({ ...grid(10, 200, (_, r) => r), priceStart: 95, priceStep: 0.05 });
+		await t.settle();
+		const levels = Array.from({ length: 200 }, (_, r) => Number((95 + r * 0.05).toFixed(2)));
+		expect(levels.map(price => heat.valueAt(105 * MINUTE, price))).toEqual(levels.map((_, r) => r));
+		expect(heat.valueAt(105 * MINUTE, 94.999)).toBeNull();
+		expect(heat.valueAt(105 * MINUTE, 95.049)).toBe(0);
+		expect(heat.valueAt(105 * MINUTE, 105)).toBeNull();
+	});
+
 	it('ends a single heatmap column at the next logical bar', async () => {
 		await withBars();
 		const heat = t.chart.addSeries('heatmap');
@@ -295,6 +318,104 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(t.chart.priceScale('book').getVisibleRange()).toEqual({ from: 90, to: 290 });
 		expect(t.chart.priceScale().getVisibleRange()).toEqual(before);
 		expect(t.lit().length).toBeGreaterThan(0);
+	});
+
+	it('fits a heatmap that is alone on its scale again when its prices change', async () => {
+		const heat = t.chart.addSeries('heatmap', { timeline: true });
+		const book = grid(50, 20, () => 1);
+		heat.setData({ ...book, priceStart: 100 });
+		await t.settle();
+		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 100, to: 120 });
+		heat.setData({ ...book, priceStart: 50_000 });
+		await t.settle();
+		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 50_000, to: 50_020 });
+		// A range set by hand stays.
+		heat.priceScale().setVisibleRange({ from: 0, to: 10 });
+		heat.setData({ ...book, priceStart: 100 });
+		await t.settle();
+		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 0, to: 10 });
+	});
+
+	it('fits a logarithmic scale to the prices it can show', async () => {
+		t.chart.applyOptions({ priceScale: { mode: 'logarithmic' } });
+		const scatter = t.chart.addSeries('scatter', { timeline: true });
+		scatter.setData(minutely([10, 0, -5, 1000]));
+		await t.settle();
+		const range = scatter.priceScale().getVisibleRange()!;
+		expect([range.from, range.to].map(Math.round)).toEqual([10, 1000]);
+		expect(t.lit().length).toBe(18);
+		// Nothing it can show: the range stays.
+		scatter.setData(minutely([0, -5]));
+		await t.settle();
+		expect(scatter.priceScale().getVisibleRange()).toEqual(range);
+
+		// A book whose grid starts at 0, alone on a scale of its own.
+		const heat = t.chart.addSeries('heatmap', { timeline: true, priceScaleId: 'book' });
+		t.chart.priceScale('book').applyOptions({ mode: 'logarithmic' });
+		heat.setData({ ...grid(4, 20, () => 1, 0), priceStart: 0, priceStep: 5 });
+		await t.settle();
+		const book = heat.priceScale().getVisibleRange()!;
+		expect([book.from, book.to].map(Math.round)).toEqual([5, 100]);
+		expect(heat.drawn().marks).toBe(80);
+	});
+
+	it('finds the lowest price above 0 among many points', async () => {
+		t.chart.applyOptions({ priceScale: { mode: 'logarithmic' } });
+		const scatter = t.chart.addSeries('scatter', { timeline: true, pointSize: 1 });
+		const n = 20_000;
+		const price = Float64Array.from({ length: n }, (_, i) => (i === 9000 ? 0 : i === 9001 ? 2 : i === 15_000 ? 3 : 50));
+		scatter.setData({ time: price.map((_, i) => i * 100), price });
+		t.chart.timeScale().fitContent();
+		await t.settle();
+		const range = scatter.priceScale().getVisibleRange()!;
+		expect([range.from, range.to].map(Math.round)).toEqual([2, 50]);
+	});
+
+	it.each(['percentage', 'indexed'] as const)('draws marks without bars on a scale that is %s', async mode => {
+		t.chart.applyOptions({ priceScale: { mode } });
+		const at100 = mode === 'indexed' ? 100 : 0;
+		const scatter = t.chart.addSeries('scatter', { timeline: true });
+		scatter.setData(minutely([100, 110, 90]));
+		await t.settle();
+		// Relative to the first point in view.
+		const range = scatter.priceScale().getVisibleRange()!;
+		expect([range.from, range.to].map(Math.round)).toEqual([at100 - 10, at100 + 10]);
+		expect(t.lit().length).toBe(27);
+		expect(scatter.coordinateToPrice(scatter.priceToCoordinate(105)!)).toBeCloseTo(105);
+		t.chart.removeSeries(scatter);
+
+		// A book, relative to the middle of its first column in view.
+		const heat = t.chart.addSeries('heatmap', { timeline: true });
+		heat.setData({ ...grid(4, 20, () => 1, 0), priceStart: 190, priceStep: 1 });
+		await t.settle();
+		const book = heat.priceScale().getVisibleRange()!;
+		expect([book.from, book.to].map(Math.round)).toEqual([at100 - 5, at100 + 5]);
+		expect(heat.drawn().marks).toBe(80);
+	});
+
+	it('leaves the scale of bars that are out of view to them', async () => {
+		await withBars();
+		const heat = t.chart.addSeries('heatmap');
+		heat.setData(grid(10, 200, () => 1, 200));
+		await t.settle();
+		t.chart.timeScale().setVisibleLogicalRange({ from: 201, to: 209 });
+		await t.settle();
+		// The grid of the heatmap reaches from 90 to 290.
+		expect(t.chart.priceScale().getVisibleRange()!.to).toBeLessThan(120);
+	});
+
+	it('shows the data set last, whatever was asked for before it', async () => {
+		await withBars();
+		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
+		scatter.setData(level(20, 95));
+		await t.settle();
+		expect(t.lit().length).toBe(20);
+		// The second call comes before the rows the first one asked for.
+		scatter.setData(level(30, 100));
+		scatter.setData(level(40, 105));
+		await t.settle();
+		expect(t.lit().length).toBe(40);
+		expect(new Set(t.lit().map(([, y]) => y))).toEqual(new Set([Math.round(scatter.priceToCoordinate(105)!)]));
 	});
 
 	it('adds an appended point to the picture without drawing the layers of the bars again', async () => {
@@ -531,6 +652,70 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(narrow.marks).toBeLessThan(2400);
 	});
 
+	it('keeps the detail of a view across a gap in trading, whose hours take no room', async () => {
+		// Two sessions of 390 minutes, three days apart.
+		const open = [0, 3 * 1440];
+		const minutes = open.flatMap(start => Array.from({ length: 390 }, (_, i) => start + i));
+		const bars = candles(minutes.length);
+		bars.time.set(minutes.map(minute => minute * MINUTE));
+		t.chart.addSeries('candlestick').setData(bars);
+		const marks = (perMinute: number): Float64Array =>
+			Float64Array.from({ length: minutes.length * perMinute }, (_, i) => {
+				return (minutes[Math.floor(i / perMinute)]! + (i % perMinute) / perMinute) * MINUTE;
+			});
+		const time = marks(100);
+		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
+		scatter.setData({ time, price: time.map((_, i) => 95 + (i % 100) / 10) });
+		const heat = t.chart.addSeries('heatmap', { priceScaleId: 'book' });
+		const columns = marks(12);
+		const values = new Float32Array(columns.length * 4).fill(1);
+		heat.setData({ priceStart: 95, priceStep: 1, rows: 4, time: columns, values });
+		// The gap in the middle of the view: 200 bars over the pane, 20 s a pixel but 7 minutes on average.
+		t.chart.timeScale().setVisibleLogicalRange({ from: 290, to: 490 });
+		await t.settle();
+		const width = t.pixels().width;
+		expect(scatter.drawn().level).toBe(0);
+		expect(scatter.drawn().marks).toBeGreaterThan(200 * 100);
+		// 2,400 columns in view, of which the next level would leave 600.
+		expect(heat.drawn().marks / 4).toBeGreaterThanOrEqual(width);
+		// As the same view inside a session.
+		t.chart.timeScale().setVisibleLogicalRange({ from: 90, to: 290 });
+		await t.settle();
+		expect(scatter.drawn().level).toBe(0);
+		expect(heat.drawn().marks / 4).toBeGreaterThanOrEqual(width);
+	});
+
+	it('keeps the detail of prices on every kind of scale', async () => {
+		await withBars();
+		const n = 100_000;
+		const scatter = t.chart.addSeries('scatter', { priceScaleId: 'trades', pointSize: 1 });
+		// Prices over four magnitudes, half of them below 10, where a price bin of the levels, 2.4 high,
+		// is a dot on a linear scale and a tenth of the pane on a logarithmic one.
+		const price = Float64Array.from({ length: n }, (_, i) => 10 ** (4 * (((i * 7919) % n) / n) ** 2));
+		scatter.setData({ time: price.map((_, i) => (i / n) * 199 * MINUTE), price });
+		t.chart.timeScale().fitContent();
+		const levelOn = async (mode: 'normal' | 'percentage' | 'indexed' | 'logarithmic', to?: number): Promise<number> => {
+			const scale = t.chart.priceScale('trades');
+			scale.applyOptions({ mode, autoScale: true });
+			await t.settle();
+			if (to !== undefined) {
+				const { from } = scale.getVisibleRange()!;
+				scale.setVisibleRange({ from, to: from + (scale.getVisibleRange()!.to - from) * to });
+				await t.settle();
+			}
+			return scatter.drawn().level;
+		};
+		// All prices in view: bins are lower than a pixel but where a logarithm spreads the lowest.
+		expect(await levelOn('normal')).toBeGreaterThan(0);
+		expect(await levelOn('percentage')).toBeGreaterThan(0);
+		expect(await levelOn('indexed')).toBeGreaterThan(0);
+		expect(await levelOn('logarithmic')).toBe(0);
+		// The lowest hundredth over the whole pane: every bin spans pixels.
+		expect(await levelOn('normal', 0.01)).toBe(0);
+		expect(await levelOn('percentage', 0.01)).toBe(0);
+		expect(await levelOn('indexed', 0.01)).toBe(0);
+	});
+
 	it('fits the price range of many points in view, and of fewer once the view leaves the others', async () => {
 		await withBars(2000);
 		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
@@ -694,6 +879,19 @@ describe('heatmap and scatter series on a chart', () => {
 		} finally {
 			other.destroy();
 		}
+	});
+
+	it('restores a series whose marks have no limit, also from JSON, which has no infinity', async () => {
+		await withBars();
+		const scatter = t.chart.addSeries('scatter', { id: 'trades', maxMarks: Infinity });
+		const state = t.chart.saveState();
+		for (const saved of [state, JSON.parse(JSON.stringify(state)) as ChartState]) {
+			scatter.applyOptions({ maxMarks: 5 });
+			t.chart.restoreState(saved);
+			expect(scatter.options().maxMarks).toBe(Infinity);
+		}
+		(state.series![1]!.options as { maxMarks: number }).maxMarks = Number.NaN;
+		expect(() => t.chart.restoreState(state)).toThrow(/maxMarks must be a finite number/);
 	});
 
 	it('keeps the data of series a restored state names, changes their options, and removes the others', async () => {

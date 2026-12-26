@@ -1,4 +1,10 @@
-import { type DrawingApi, type DrawingState, type SeriesApi, setCanvasBudget } from '@lumen-ticks/core';
+import {
+	type DrawingApi,
+	type DrawingState,
+	type DrawingType,
+	type SeriesApi,
+	setCanvasBudget,
+} from '@lumen-ticks/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Drawing } from '../src/drawings/drawing';
 import { MINUTE, TestChart, candles } from './drawing-helpers';
@@ -266,6 +272,65 @@ describe('drawings on a chart', () => {
 			expect(channel.points().map(point => point.time)).toEqual([910 * MINUTE, 950 * MINUTE, 930 * MINUTE]);
 		});
 
+		it('stores the time of the bar a point is drawn on when many bars share a pixel', async () => {
+			// Sessions of 390 minutes: between two of them, times say little about bars.
+			const data = candles(200_000);
+			data.time = data.time.map((_, i) => (Math.floor(i / 390) * 1440 + (i % 390)) * MINUTE);
+			series.setData(data);
+			t.chart.timeScale().fitContent();
+			await t.settle();
+			const drawings = t.chart.drawings();
+			drawings.startTool('trendLine');
+			await t.settle();
+			t.click(101, 150);
+			t.click(301, 150);
+			// At the right edge too, in the last bucket.
+			drawings.startTool('verticalLine');
+			t.click(at(t, 199_990, 0).x, 150);
+			await t.settle();
+			const barsPerPixel = internals(t).scale.xToLogical(1) - internals(t).scale.xToLogical(0);
+			expect(barsPerPixel).toBeGreaterThan(200);
+			const [line, last] = drawings.list();
+			const drawnOnBars = (): void => {
+				const bars = line!.points().map(point => data.time.indexOf(point.time));
+				expect(logical(line!)).toEqual(bars);
+				bars.forEach((bar, k) => {
+					expect(Math.abs(bar - internals(t).scale.xToLogical([101, 301][k]!))).toBeLessThan(barsPerPixel);
+				});
+			};
+			drawnOnBars();
+			expect(data.time.indexOf(last!.points()[0]!.time)).toBeGreaterThan(199_000);
+			// Dragged there and back, it is on bars still.
+			for (const [from, to] of [
+				[201, 251],
+				[251, 201],
+			] as const) {
+				t.pointer('pointerdown', from, 150);
+				t.runFrames();
+				t.pointer('pointermove', to, 150);
+				t.runFrames();
+				t.pointer('pointerup', to, 150);
+				t.runFrames();
+			}
+			drawnOnBars();
+			// And so it is where it was once its state is restored.
+			const shown = logical(line!);
+			const state = drawings.toJSON();
+			drawings.clear();
+			t.chart.timeScale().setVisibleLogicalRange({ from: shown[0] - 50, to: shown[0] + 50 });
+			await t.settle();
+			const restored = drawings.add(state[0]!);
+			await t.settle();
+			expect(logical(restored)).toEqual(shown);
+		});
+
+		it.each(['circle', 'constructor'])('refuses a tool it does not have: %s', type => {
+			const drawings = t.chart.drawings();
+			expect(() => drawings.startTool(type as DrawingType)).toThrow(`unknown drawing type "${type}"`);
+			expect(() => drawings.add({ type: type as DrawingType, points: [] })).toThrow(`unknown drawing type "${type}"`);
+			expect(drawings.activeTool()).toBeNull();
+		});
+
 		it('cancels a drawing being created with Escape', async () => {
 			const drawings = t.chart.drawings();
 			drawings.startTool('trendLine');
@@ -365,6 +430,125 @@ describe('drawings on a chart', () => {
 			t.pointer('pointerup', corner.x + 40, corner.y + 40);
 			t.runFrames();
 			expect(box.points()).toEqual(points);
+		});
+
+		it.each([
+			[1000, 19_960],
+			[19_960, 1000],
+		])('moves every point of a drawing, one on a bar the chart does not hold too (%i to %i)', async (first, second) => {
+			// Bar 1000 is far from the last hundred: the page's thread does not hold it.
+			series.setData(candles(20_000));
+			t.chart.timeScale().setVisibleLogicalRange({ from: 19_900, to: 19_999 });
+			await t.settle();
+			const line = t.chart.drawings().add(trend(first, second, 100, 100));
+			await t.settle();
+			const from = at(t, 19_930, 100);
+			const to = { x: at(t, 19_940, 100).x, y: from.y + 12 };
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', to.x, to.y);
+			t.runFrames();
+			t.pointer('pointerup', to.x, to.y);
+			await t.settle();
+			const points = line.points();
+			expect(points.map(point => point.time)).toEqual([(first + 10) * MINUTE, (second + 10) * MINUTE]);
+			expect(logical(line)).toEqual([first + 10, second + 10]);
+			expect(points[0]!.price).toBeLessThan(100);
+			expect(points[1]!.price).toBe(points[0]!.price);
+		});
+
+		it('moves a horizontal line placed long ago with the pointer, sideways or not', async () => {
+			series.setData(candles(20_000));
+			t.chart.timeScale().setVisibleLogicalRange({ from: 19_900, to: 19_999 });
+			await t.settle();
+			const line = t.chart.drawings().add({ type: 'horizontalLine', points: [{ time: 1000 * MINUTE, price: 100 }] });
+			await t.settle();
+			const from = at(t, 19_930, 100);
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', from.x + 25, from.y + 40);
+			t.runFrames();
+			t.pointer('pointerup', from.x + 25, from.y + 40);
+			t.runFrames();
+			expect(line.points()[0]!.price).toBeCloseTo(t.chart.priceScale().coordinateToPrice(from.y + 40)!, 6);
+		});
+
+		it.each(['body', 'handle'])('keeps a dragged %s under the pointer while the chart follows new bars', async part => {
+			t.chart.timeScale().setVisibleLogicalRange({ from: 900, to: 1002 });
+			await t.settle();
+			const line = t.chart.drawings().add({ type: 'verticalLine', points: [{ time: 950 * MINUTE, price: 100 }] });
+			await t.settle();
+			// The handle is at the price of the point, the body anywhere else.
+			const { x, y } = at(t, 950, 100);
+			const from = { x, y: part === 'handle' ? y : y + 60 };
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', from.x + 30, from.y);
+			t.runFrames();
+			const spacing = at(t, 1, 0).x - at(t, 0, 0).x;
+			const more = candles(1020);
+			for (let i = 1000; i < 1020; i++) {
+				const bar = { open: more.open[i]!, high: more.high[i]!, low: more.low[i]!, close: more.close[i]! };
+				series.update({ time: i * MINUTE, ...bar });
+			}
+			// What the frame that shows the bars draws, not one after it.
+			t.clearCalls();
+			await t.settle();
+			const lines = t.overlay.filter(call => call.name === 'moveTo' && call.strokeStyle === '#2962ff');
+			expect(lines.length).toBeGreaterThan(0);
+			for (const call of lines) {
+				expect(Math.abs((call.args[0] as number) - (from.x + 30))).toBeLessThan(spacing);
+			}
+			expect(t.chart.timeScale().getVisibleLogicalRange()!.to).toBeCloseTo(1022);
+			t.pointer('pointerup', from.x + 30, from.y);
+			t.runFrames();
+			expect(Math.abs(at(t, line.points()[0]!.time / MINUTE, 0).x - (from.x + 30))).toBeLessThan(spacing);
+		});
+
+		it('keeps the next point of a new drawing under the pointer while the chart follows new bars', async () => {
+			t.chart.timeScale().setVisibleLogicalRange({ from: 900, to: 1002 });
+			await t.settle();
+			const drawings = t.chart.drawings();
+			drawings.startTool('trendLine');
+			await t.settle();
+			const from = at(t, 940, 100);
+			const to = at(t, 960, 102);
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', to.x, to.y);
+			t.runFrames();
+			const { open, high, low, close } = candles(1010);
+			for (let i = 1000; i < 1010; i++) {
+				series.update({ time: i * MINUTE, open: open[i]!, high: high[i]!, low: low[i]!, close: close[i]! });
+			}
+			t.clearCalls();
+			await t.settle();
+			const ends = t.overlay.filter(call => call.name === 'lineTo' && call.strokeStyle === '#2962ff');
+			expect(ends.length).toBeGreaterThan(0);
+			for (const call of ends) {
+				expect(call.args[0]).toBeCloseTo(to.x, 6);
+			}
+			t.pointer('pointerup', to.x, to.y);
+			t.runFrames();
+			expect(
+				drawings
+					.list()[0]!
+					.points()
+					.map(point => point.time),
+			).toEqual([940 * MINUTE, 970 * MINUTE]);
+		});
+
+		it('keeps the price pressed under the pointer when the scale changes during a drag', async () => {
+			const line = t.chart.drawings().add({ type: 'horizontalLine', points: [{ time: 950 * MINUTE, price: 100 }] });
+			await t.settle();
+			const from = at(t, 930, 100);
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', from.x, from.y + 30);
+			t.runFrames();
+			t.chart.priceScale().setVisibleRange({ from: 50, to: 150 });
+			await t.settle();
+			expect(line.points()[0]!.price).toBeCloseTo(t.chart.priceScale().coordinateToPrice(from.y + 30)!, 6);
 		});
 
 		it('puts a drawing back where it was on Escape during a drag', async () => {
@@ -619,6 +803,46 @@ describe('drawings on a chart', () => {
 			expect(() => restored.add(saved[0]!)).toThrow(/exists/);
 			expect(() => restored.add({ ...saved[0]!, id: 'x', version: 2 as 1 })).toThrow(/version/);
 			expect(() => restored.add({ type: 'trendLine', points: [] })).toThrow(/2 points/);
+		});
+
+		it('reports a change of order only when there is one', async () => {
+			const drawings = t.chart.drawings();
+			const [a, b, c] = [0, 1, 2].map(i => drawings.add(trend(920 + i, 980))) as [DrawingApi, DrawingApi, DrawingApi];
+			const changed: DrawingApi[] = [];
+			drawings.subscribe('changed', drawing => changed.push(drawing));
+			c.bringToFront();
+			a.sendToBack();
+			expect(changed).toEqual([]);
+			expect([a.zIndex, c.zIndex]).toEqual([0, 0]);
+			a.bringToFront();
+			a.bringToFront();
+			c.sendToBack();
+			c.sendToBack();
+			expect(changed).toEqual([a, c]);
+			expect(drawings.list()).toEqual([c, b, a]);
+			// The highest index is that of a drawing removed since.
+			a.remove();
+			b.bringToFront();
+			expect(changed).toEqual([a, c]);
+		});
+
+		it('leaves a removed drawing alone: no event, no selection', async () => {
+			const drawings = t.chart.drawings();
+			const line = drawings.add(trend(920, 980));
+			const other = drawings.add(trend(930, 990));
+			line.remove();
+			const events: string[] = [];
+			drawings.subscribe('changed', () => events.push('changed'));
+			drawings.subscribe('selected', drawing => events.push(`selected ${drawing === null ? 'none' : drawing.id}`));
+			line.setZIndex(5);
+			line.bringToFront();
+			line.applyOptions({ color: '#ff0000' });
+			drawings.select(line);
+			expect(drawings.selected()).toBeNull();
+			expect(events).toEqual([]);
+			drawings.select(other);
+			drawings.select(line);
+			expect(events).toEqual([`selected ${other.id}`, 'selected none']);
 		});
 
 		it('orders drawings by z-index', async () => {

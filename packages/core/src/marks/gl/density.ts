@@ -1,7 +1,7 @@
 import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
 import type { MarkFrame } from '../backend.js';
 import type { ScatterOptions } from '../options.js';
-import { PALETTE_SIZE, type ValueMapping, setValueMapping } from '../palette.js';
+import { PALETTE_SIZE, type ValueMapping, setRangeMapping } from '../palette.js';
 import { MAX_POINT_PIXELS, type CellRect, pointPixels, scatterCellRect } from '../render.js';
 import { DensityScale, exactDensities } from '../scatter-style.js';
 import { GlBudget, type GlContext, type GlProgram, GlUnsupported } from './context.js';
@@ -245,12 +245,7 @@ export class GlDensity {
 					gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, this.peakPixel);
 					this.peak = this.peakPixel[0]!;
 				}
-				setValueMapping(
-					this.mapping,
-					options.valueMin ?? 1,
-					options.valueMax ?? this.peak,
-					options.valueScale === 'log',
-				);
+				setRangeMapping(this.mapping, options.valueMin, options.valueMax, 1, this.peak, options.valueScale === 'log');
 				remapped = this.scale.set(this.mapping);
 			}
 			if (

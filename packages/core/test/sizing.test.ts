@@ -208,6 +208,28 @@ describe('chart sizing', () => {
 		other.remove();
 	});
 
+	it.each([1, 1.1, 1.25, 1.5, 1.75, 2])('lays its canvases out on whole device pixels at a ratio of %s', ratio => {
+		vi.stubGlobal('devicePixelRatio', ratio);
+		layOut('601px', '401px');
+		const chart = create();
+		chart.applyOptions({ priceScale: { position: 'left' } });
+		runFrames();
+		const [pane, priceAxis, timeAxis, overlay] = [...chart.element().querySelectorAll('canvas')].map(canvas => {
+			const { left, top, width, height } = canvas.style;
+			const [x, y, w, h] = [left, top, width, height].map(value => Number.parseFloat(value) * ratio) as number[];
+			// The bitmap is as large as what it is shown on, or the browser would scale it.
+			expect(w).toBeCloseTo(canvas.width, 4);
+			expect(h).toBeCloseTo(canvas.height, 4);
+			expect(x).toBeCloseTo(Math.round(x!), 4);
+			expect(y).toBeCloseTo(Math.round(y!), 4);
+			return { left: Math.round(x!), top: Math.round(y!), right: Math.round(x! + w!), bottom: Math.round(y! + h!) };
+		});
+		// Neighbors meet, and the overlay covers them all.
+		expect(priceAxis!.right).toBe(pane!.left);
+		expect(timeAxis!.top).toBe(pane!.bottom);
+		expect(overlay).toEqual({ left: 0, top: 0, right: pane!.right, bottom: timeAxis!.bottom });
+	});
+
 	it('measures on every options change where there is no observer to report resizes', () => {
 		vi.stubGlobal('ResizeObserver', undefined);
 		const layout = layOut('300px', '200px');

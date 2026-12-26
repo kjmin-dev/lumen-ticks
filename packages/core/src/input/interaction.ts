@@ -146,6 +146,8 @@ export class Interaction {
 	private _gestureX = 0;
 	private _gestureY = 0;
 	private _pressClientY = 0;
+	/** Whether the last press said which buttons were down, as those of a browser do. */
+	private _pressButtons = false;
 	private _delegatePressY = 0;
 	/** The pointer whose press may still be a click, or -1; where it was pressed, and how far it may move. */
 	private _clickPointer = -1;
@@ -352,6 +354,7 @@ export class Interaction {
 			return;
 		}
 		this._velocity = 0;
+		this._pressButtons = event.buttons !== 0;
 		// A second pointer makes a pinch or a pan of the first, not a click.
 		this._clickPointer = -1;
 		if (this._pointers.size === 0) this._pressClientY = event.clientY;
@@ -414,6 +417,12 @@ export class Interaction {
 
 	private readonly _onMove = (event: PointerEvent): void => {
 		const host = this._host;
+		if (event.buttons === 0 && this._pressButtons && this._pointers.has(event.pointerId)) {
+			// Released where the page was not told: a context menu opened by the press or a dialog takes
+			// the `pointerup`. The gesture ends as one the browser cancels, or it would follow the
+			// pointer with no button down.
+			this._onUp(event);
+		}
 		const pointer = this._pointers.get(event.pointerId);
 		if (pointer === undefined) {
 			if (event.pointerType !== 'touch') {

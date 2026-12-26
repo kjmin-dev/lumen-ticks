@@ -36,10 +36,13 @@ Tools: `trendLine`, `ray`, `extendedLine`, `horizontalLine`, `verticalLine`, `re
 `parallelChannel` (three points: the third sets the width), `fibRetracement` (`levels` option),
 `text` and `priceRange` (change, percentage and bars). Every drawing takes `color`, `lineWidth`,
 `lineStyle`, `fillColor`, `text`, `textColor`, `fontSize`, `visible`, `locked` and `autoscale`, and
-has a `zIndex`.
+has a `zIndex`. `add`, `applyOptions` and `startTool` throw for a value of the wrong kind (a `lineWidth`
+that is not a finite number, an unknown `lineStyle`) and change nothing, so what is on a chart can
+always be saved and [restored](save-restore.md). Options a drawing does not have are ignored.
 
 With the pointer: hovering a drawing shows its handles, pressing selects it, dragging moves it by
-whole bars, and dragging a handle moves that point. A rectangle and a price range have eight
+whole bars, and dragging a handle moves that point. What is dragged stays under the pointer while new
+bars scroll the chart or its price range changes. A rectangle and a price range have eight
 handles: the four corners and the middle of each edge (where the side is at least 20 pixels long).
 A corner moves in time and price and the middle of an edge along one of them, and what is opposite
 stays where it is. They are still two points, in `points()` and in the saved state: the handles are
@@ -79,7 +82,11 @@ Points are stored as times, not bar indexes, so a drawing stays where it was thr
 bars removed and a new resolution: a time between two bars sits between them, a time past the last
 bar sits in the future at the spacing of the last bars (and stays there while bars arrive at that
 spacing). The chart holds only the bars around the view, so a point far from it is looked up in
-the data engine; such a drawing appears a frame later.
+the data engine; such a drawing appears a frame later. Dragging a drawing moves all of its points,
+those far from the view by the same number of bars at the usual spacing of the bars. On a chart
+zoomed out so far that many bars share a pixel, a point goes to a bar under that pixel whose time the
+chart holds (the first of a bucket, as in the [events](events.md)), so it is on the same bar after a
+zoom or a restore.
 
 Drawings have a canvas of their own between the series and the crosshair. Hovering redraws only the
 crosshair's layer, and a drawing being dragged moves to that layer, so the others are not redrawn

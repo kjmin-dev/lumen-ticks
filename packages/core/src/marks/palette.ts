@@ -164,6 +164,37 @@ export function setValueMapping(mapping: ValueMapping, min: number, max: number,
 	}
 }
 
+/**
+ * Sets `mapping` for a range whose ends may be given: `min` and `max` (null: not given), and `low` and
+ * `high`, the lowest and highest value there is, in place of an end that is not. Where every value lies
+ * at or beyond the one end given, the range they would make is none, or the wrong way around: they all
+ * get that end's color then, as values beyond a range do.
+ */
+export function setRangeMapping(
+	mapping: ValueMapping,
+	min: number | null,
+	max: number | null,
+	low: number,
+	high: number,
+	log: boolean,
+): void {
+	const below = min !== null && max === null && high <= min;
+	const above = max !== null && min === null && low >= max;
+	if (!below && !above) {
+		setValueMapping(mapping, min ?? low, max ?? high, log);
+		return;
+	}
+	const end = below ? min : max!;
+	// An end that has no logarithm is below every value that has one.
+	const at = log ? (end > 0 ? Math.log10(end) : -1e300) : end;
+	// The table spans one unit inside the end (more where numbers are too large to tell a unit apart),
+	// which no value lies in: the end and everything beyond it get the first or the last entry.
+	const unit = Math.max(1, Math.abs(at) * 2 ** -40);
+	mapping.log = log;
+	mapping.factor = (PALETTE_SIZE - 1) / unit;
+	mapping.min = below ? at : at - unit;
+}
+
 /** The table entry of a value, 0 to `PALETTE_SIZE - 1`; values outside the range take its ends. */
 export function paletteIndex(mapping: ValueMapping, value: number): number {
 	const v = mapping.log ? (value > 0 ? Math.log10(value) : -Infinity) : value;

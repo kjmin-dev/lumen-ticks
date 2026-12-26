@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	type ChartOptions,
+	type DeepPartial,
 	type WorkerConstructor,
 	type WorkerOption,
 	configureWorker,
@@ -59,6 +61,24 @@ describe('mergeOptions', () => {
 		expect((merged.layout as { textColor: string }).textColor).toBe('#111111');
 	});
 
+	it('copies arrays too, with the objects in them', () => {
+		const hours = [{ start: '09:30', end: '16:00' }];
+		const days = [1, 2, 3];
+		const merged = mergeOptions<DeepPartial<ChartOptions>>({}, { sessions: { schedule: { days, hours } } });
+		days.length = 0;
+		hours[0]!.start = 'late';
+		expect(merged.sessions!.schedule).toEqual({ days: [1, 2, 3], hours: [{ start: '09:30', end: '16:00' }] });
+	});
+
+	it('takes keys as they are named, and none for the prototype', () => {
+		const merged = mergeOptions({}, JSON.parse('{"a":{"constructor":{"b":1},"__proto__":{"c":1}}}') as object) as {
+			a: Record<string, unknown>;
+		};
+		expect(Object.entries(merged.a)).toEqual([['constructor', { b: 1 }]]);
+		expect(Object.getPrototypeOf(merged.a)).toBe(Object.prototype);
+		expect(resolveOptions({ constructor: 1 } as never, false)).toEqual(resolveOptions({}, false));
+	});
+
 	it('keeps functions, constructors, URLs and worker pools intact without flattening them', () => {
 		class BundlerWorker extends FakeWorker {}
 		const ctor = BundlerWorker as unknown as WorkerConstructor;
@@ -81,6 +101,10 @@ describe('optionsEqual', () => {
 		expect(optionsEqual({ a: { b: 1 } }, { a: { b: 1 } })).toBe(true);
 		expect(optionsEqual({ a: { b: 1 } }, { a: { b: 2 } })).toBe(false);
 		expect(optionsEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+		expect(optionsEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })).toBe(true);
+		expect(optionsEqual({ a: [1, 2] }, { a: [1, 3] })).toBe(false);
+		expect(optionsEqual({ a: [1, 2] }, { a: [1] })).toBe(false);
+		expect(optionsEqual({ a: [] }, { a: {} })).toBe(false);
 		expect(
 			optionsEqual(
 				{ worker: new URL('https://example.test/worker.js') },

@@ -61,6 +61,9 @@ export function formatDateTime(wall: number): string {
 	return `${date} ${clockLabel(wall, ofDay % MINUTE !== 0)}`;
 }
 
+/** Calendars whose days and months are the Gregorian ones; they number years from another one. */
+const GREGORIAN = new Set(['gregory', 'iso8601', 'buddhist', 'japanese', 'roc']);
+
 /** Labels of a locale, from `Intl.DateTimeFormat`; each distinct label is formatted once. */
 class LocaleLabels {
 	private readonly _months: string[] = [];
@@ -75,7 +78,10 @@ class LocaleLabels {
 
 	public constructor(locale: string) {
 		// Wall-clock times are UTC timestamps here: formatting them in UTC shows them as they are.
-		const utc = { timeZone: 'UTC' } as const;
+		// Labels stand at the starts of Gregorian months and years, so a locale with another calendar
+		// (Persian, Islamic) gets its words and digits for that one.
+		const { calendar } = new Intl.DateTimeFormat(locale).resolvedOptions();
+		const utc = { timeZone: 'UTC', calendar: GREGORIAN.has(calendar) ? calendar : 'gregory' };
 		const month = new Intl.DateTimeFormat(locale, { ...utc, month: 'short' });
 		const day = new Intl.DateTimeFormat(locale, { ...utc, day: 'numeric' });
 		for (let m = 0; m < 12; m++) {

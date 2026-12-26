@@ -94,6 +94,21 @@ describe('EngineCore', () => {
 		expect(refused.end).toBe(10);
 	});
 
+	it('refuses times that are not finite, and takes the bars after them', () => {
+		const core = new EngineCore();
+		run(core, { type: 'add', series: 1, kind: 'line' });
+		// As the first tick, as a later one, and at either end of a history.
+		const first = run(core, ticks([1, -Infinity, 1], [1, Infinity, 1], [1, NaN, 1]));
+		expect([first.end, first.rejected]).toEqual([0, 3]);
+		const loaded = run(core, { type: 'set', series: 1, count: 4, data: line([10, 20, 30, Infinity], [1, 2, 3, 4]) });
+		expect([loaded.end, loaded.rejected]).toEqual([3, 1]);
+		const late = run(core, ticks([1, Infinity, 5], [1, 40, 5], [1, -Infinity, 5], [1, 50, 6]));
+		expect([late.end, late.rejected]).toEqual([5, 2]);
+		const older = run(core, { type: 'prepend', series: 1, count: 2, data: line([-Infinity, 5], [8, 9]) });
+		expect([older.first, older.rejected]).toEqual([-1, 1]);
+		expect(run(core, { type: 'prepend', series: 1, count: 1, data: line([1], [7]) }).first).toBe(-2);
+	});
+
 	it('keeps indexes stable when history is prepended to the main series', () => {
 		const core = new EngineCore();
 		run(core, { type: 'add', series: 1, kind: 'ohlcv' });

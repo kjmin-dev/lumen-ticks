@@ -2,6 +2,8 @@
 const SINGLE_BAR_GAP = 60_000;
 /** Segments at either end whose shortest gap sets the pace beyond the end. */
 const END_SEGMENTS = 8;
+/** Segments between two bars that `closeStep` looks at, at most. */
+const STEP_SAMPLES = 64;
 
 /**
  * Where times fall across the pane, in device pixels, for marks that are not bars: a bar's time is
@@ -36,6 +38,7 @@ export class TimeMap {
 	public pace = 0;
 	/** The knot `segment` or `time` loaded last: -1 before the first, -2 for none since `set`. */
 	private _segment = -2;
+	private readonly _steps = new Float64Array(STEP_SAMPLES);
 
 	/**
 	 * Sets the map from a window of the main timeline: `times[offset + k]` is the time of item
@@ -207,6 +210,32 @@ export class TimeMap {
 			this._load(lo - 1);
 		}
 		return this.pace > 0 ? this.t0 + (x - this.x0) / this.pace : this.t0;
+	}
+
+	/**
+	 * Milliseconds per device pixel between device x `left` and `right` where the bars there are close
+	 * together in time: at least three quarters of the pixels show as much time or more. A gap in
+	 * trading (a night, a weekend) takes no more room than two bars do, so the average over the view
+	 * can be many times what any pixel of a session shows. NaN without two bars there.
+	 */
+	public closeStep(left: number, right: number): number {
+		this.time(left);
+		const first = Math.max(0, this._segment);
+		this.time(right);
+		const segments = Math.min(this.count - 1, this._segment + 1) - first;
+		if (!(segments > 0)) {
+			return Number.NaN;
+		}
+		// Bars are equally wide, so segments count for pixels; some spread over many tell enough of them.
+		const n = Math.min(segments, STEP_SAMPLES);
+		const steps = this._steps;
+		for (let i = 0; i < n; i++) {
+			const k = first + Math.floor(((i + 0.5) * segments) / n);
+			steps[i] = (this.times[k + 1]! - this.times[k]!) / (this.knotX(k + 1) - this.knotX(k));
+		}
+		steps.fill(Infinity, n);
+		steps.sort();
+		return steps[Math.floor(n / 4)]!;
 	}
 
 	/** Whether knot `k` (-1 before the first) is the last at or left of `x`. */

@@ -227,6 +227,34 @@ describe('indicators after corrections and deletions', () => {
 		expect(core.memory.requests).toBe(0);
 	});
 
+	it('answer the next window when the bars a recomputation was reading are removed', () => {
+		// At the tail, then at the head: the chunk read last is gone in both.
+		for (const [from, to] of [
+			[2 * CHUNK_ROWS - 5, COUNT],
+			[0, 2 * CHUNK_ROWS + 5],
+		] as const) {
+			const feed = source(1);
+			feed.times.length = 3 * CHUNK_ROWS;
+			feed.values.length = 3 * CHUNK_ROWS;
+			const core = new EngineCore();
+			run(core, { type: 'add', series: MAIN, kind: 'line' });
+			run(core, { type: 'set', series: MAIN, count: feed.times.length, data: bars(feed, -Infinity, Infinity) });
+			indicator(core, 10, 'ema', 20, MAIN, 11);
+			// Up to the last chunk for the tail, in the first one for the head.
+			for (let step = from === 0 ? 1 : 3; step > 0; step--) {
+				core.backgroundStep();
+			}
+			const range = { from: feed.times[from]!, to: feed.times[to] ?? Infinity };
+			remove(feed, range.from, range.to);
+			run(core, { type: 'delete', series: MAIN, ...range });
+			const event = run(core, { type: 'window', level: 0, start: 2 * CHUNK_ROWS - 50, count: 100, capacity: 100 });
+			expect(event.window!.count).toBeGreaterThan(40);
+			settle(core, new Map([[MAIN, feed]]), event);
+			const values = scratch(ema, 20, feed.values, firstRow(core));
+			expect(difference(derived(core, new Map([[MAIN, feed]]), 11), values)).toBeNull();
+		}
+	});
+
 	it('recompute an indicator of another series after its bars are removed or corrected', () => {
 		const main = source(1);
 		const other = source(2);

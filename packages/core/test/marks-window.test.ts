@@ -47,6 +47,8 @@ describe('MarksWindow', () => {
 		expect(request).toEqual({
 			from: 50,
 			to: 250,
+			viewFrom: 100,
+			viewTo: 200,
 			step: 2,
 			priceStep: 0.5,
 			limit: 1000,
@@ -129,6 +131,22 @@ describe('MarksWindow', () => {
 		expect(window.apply(update({ request: 4, time: Float64Array.of(1001, 1002) }))).toBe(true);
 		expect(window.loading).toBe(false);
 		expect([...window.time]).toEqual([1001, 1002]);
+	});
+
+	it('asks again for replaced data while a request is out, and drops the answer made of the old', () => {
+		const window = held({ time: Float64Array.of(10, 20, 30), total: 9 });
+		// The view moved, then `setData` came before the answer.
+		expect(window.plan(200, 300, 1, 0, 1000, 1, 0)).not.toBeNull();
+		window.sent(6, 0);
+		window.invalidate();
+		const request = window.plan(200, 300, 1, 0, 1000, 1, 1)!;
+		expect([request.generation, request.heldLevel]).toEqual([-1, -1]);
+		window.sent(7, 1);
+		expect(window.apply(update({ request: 6, time: Float64Array.of(210) }))).toBe(false);
+		// Still waiting for the new data: nothing more to ask meanwhile.
+		expect(window.plan(200, 300, 1, 0, 1000, 1, 2)).toBeNull();
+		expect(window.apply(update({ request: 7, generation: 2, time: Float64Array.of(250) }))).toBe(true);
+		expect([...window.time]).toEqual([250]);
 	});
 
 	it('gives up on a request that was never answered', () => {
@@ -231,6 +249,27 @@ describe('MarksWindow', () => {
 		const time = new Float64Array(many).map((_, i) => 30 + i);
 		window.apply(update({ start: 2, total: many + 2, time, price: time }));
 		expect(window.count).toBe(many + 2);
+		// An answer in between that left the rows as they are does not count as rows sent.
+		window.retry();
+		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).not.toBeNull();
+		window.sent(6, 0);
+		window.apply(update({ request: 6, kept: true, start: 0, count: many + 2, total: many + 2 }));
+		// The rows held are not named: the engine sends those around the view, not all that came.
+		const request = window.plan(0, 100, 1, 0, 1000, 1, 0)!;
+		expect([request.generation, request.heldLevel]).toEqual([-1, -1]);
+	});
+
+	it('counts the growth of a heatmap in cells', () => {
+		const rows = 1000;
+		const window = held({ rows, time: Float64Array.from({ length: 10 }, (_, i) => i), total: 10 });
+		const grow = (columns: number): void => {
+			const start = window.count;
+			const time = Float64Array.from({ length: columns }, (_, i) => start + i);
+			window.apply(update({ rows, start, total: start + columns, time }));
+		};
+		grow(60);
+		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).toBeNull();
+		grow(30);
 		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).not.toBeNull();
 	});
 });

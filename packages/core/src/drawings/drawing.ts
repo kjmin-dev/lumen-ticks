@@ -20,6 +20,8 @@ import {
 	type DrawingType,
 	POINT_COUNTS,
 	drawingOptions,
+	failDrawing,
+	takeOptions,
 } from './types.js';
 
 /** Radius of a point's handle, in CSS pixels. */
@@ -49,6 +51,8 @@ export interface DrawingOwner {
 	remove(drawing: Drawing): void;
 	/** Highest and lowest `zIndex` among the drawings. */
 	zRange(): { min: number; max: number };
+	/** The drawing on top of all others, or below them. */
+	outermost(top: boolean): Drawing | null;
 }
 
 // Layout of `Drawing.geometry`, CSS pixels in the pane.
@@ -180,21 +184,38 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		version?: number;
 	}): Required<Omit<DrawingState, 'version'>> {
 		const count = POINT_COUNTS[input.type];
-		if (count === undefined) {
+		if (!Object.hasOwn(POINT_COUNTS, input.type)) {
 			throw new Error(`lumen-ticks: unknown drawing type "${String(input.type)}"`);
 		}
 		if (input.version !== undefined && input.version !== DRAWING_STATE_VERSION) {
 			throw new Error(`lumen-ticks: drawing state version ${input.version} is not supported`);
 		}
 		checkPoints(input.points, count, input.type);
+		const id = input.id ?? '';
+		const zIndex = input.zIndex ?? 0;
+		const pane = input.pane ?? 0;
+		const priceScaleId = input.priceScaleId ?? '';
+		if (typeof id !== 'string') {
+			failDrawing('id', 'must be a string');
+		}
+		if (!Number.isFinite(zIndex)) {
+			failDrawing('zIndex', 'must be a finite number');
+		}
+		if (pane !== 0) {
+			failDrawing('pane', 'must be 0: the chart has one pane');
+		}
+		if (typeof priceScaleId !== 'string') {
+			failDrawing('priceScaleId', 'must be a string');
+		}
+		const options = drawingOptions(input.type);
 		return {
-			id: input.id ?? newId(),
+			id: id || newId(),
 			type: input.type,
 			points: input.points.map(point => ({ time: point.time, price: point.price })),
-			options: drawingOptions(input.type, input.options),
-			zIndex: input.zIndex ?? 0,
-			pane: input.pane ?? 0,
-			priceScaleId: input.priceScaleId ?? DEFAULT_PRICE_SCALE_ID,
+			options: input.options === undefined ? options : takeOptions(input.options, options),
+			zIndex,
+			pane,
+			priceScaleId: priceScaleId || DEFAULT_PRICE_SCALE_ID,
 		};
 	}
 
@@ -223,7 +244,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 	}
 
 	public applyOptions(options: Partial<DrawingOptions>): void {
-		this._setOptions(drawingOptions(this.type, { ...this._options, ...definedOnly(options) }));
+		this._setOptions(takeOptions(options, { ...this._options }));
 		this._owner.changed(this);
 	}
 
@@ -235,16 +256,14 @@ export class Drawing implements PanePrimitive, DrawingApi {
 	}
 
 	public bringToFront(): void {
-		const { max } = this._owner.zRange();
-		if (this.zIndex <= max) {
-			this.setZIndex(max + 1);
+		if (this._owner.outermost(true) !== this) {
+			this.setZIndex(this._owner.zRange().max + 1);
 		}
 	}
 
 	public sendToBack(): void {
-		const { min } = this._owner.zRange();
-		if (this.zIndex >= min) {
-			this.setZIndex(min - 1);
+		if (this._owner.outermost(false) !== this) {
+			this.setZIndex(this._owner.zRange().min - 1);
 		}
 	}
 
@@ -414,10 +433,14 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		const g = this.geometry;
 		for (let k = 0; k < count; k++) {
 			g[G_POINTS + 2 * k] = view.logicalToX(logical[k]!);
-			const y = view.priceToY(this.prices[k]!);
+			let y = view.priceToY(this.prices[k]!);
 			if (y !== y) {
-				empty(bounds);
-				return;
+				if (type !== 'verticalLine') {
+					empty(bounds);
+					return;
+				}
+				// It stands at a time whatever its price is, also one a logarithmic scale cannot show.
+				y = view.height / 2;
 			}
 			g[G_POINTS + 2 * k + 1] = y;
 		}
@@ -1220,14 +1243,4 @@ function sameOptions(a: DrawingOptions, b: DrawingOptions): boolean {
 		}
 	}
 	return true;
-}
-
-function definedOnly<T extends object>(value: T): Partial<T> {
-	const out: Partial<T> = {};
-	for (const key of Object.keys(value) as (keyof T)[]) {
-		if (value[key] !== undefined) {
-			out[key] = value[key];
-		}
-	}
-	return out;
 }

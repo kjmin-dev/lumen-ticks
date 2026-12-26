@@ -91,6 +91,17 @@ file differ, this one says what the library does now. The measurements are in
   follows the price each column's first row, number of cells and where its cells start (`cellStart`,
   `cellOffset`, `cellLength`); cells of patched columns, which always run to the end of the window,
   are written after those of the columns before them.
+- **The level across gaps and scales.** A scatter asks for the time a pixel shows where the bars in
+  view are close together (`TimeMap.closeStep`: a quarter of the pixels at most show less), not for
+  the average: a weekend takes no more room than two bars, but its hours made buckets of 17 pixels in
+  a view of 200 minutes around one. The columns of a heatmap are counted over the view alone
+  (`viewFrom`, `viewTo` of a request), as a margin as long in time as such a view holds many times
+  its columns. The price a pixel shows is taken on every kind of scale, on a logarithmic one at the
+  lowest price in view, and once more when the series is drawn, on the range the frame was fitted to.
+- **Bounds of the window.** A view that follows the last row gets new rows by patches. Once they grew
+  the window by half and by 65,536 points or cells, the client asks without naming the rows it holds,
+  so the engine sends those around the view. The engine leaves rows in place only where the client
+  names those it was sent last, patches included.
 
 ### 4.7 Marks under the memory limit (new)
 
@@ -109,8 +120,10 @@ file differ, this one says what the library does now. The measurements are in
   coarse level to draw from.
 - **Summaries.** A scatter chunk (raw or coarse) keeps its row count, its first and last time, how
   many rows share those times, and a 64-bit checksum (raw level 0); a chunk whose rows share one time
-  (or one time bucket for a coarse scatter level) is kept. A heatmap chunk keeps a checksum of its
-  cells at level 0.
+  (or one time bucket for a coarse scatter level) is kept. A scatter that makes a timeline
+  (section 8) also keeps the timeline's buckets its points fall in, 4 bytes each: a cell of a coarse
+  level can span several and knows only its first and last time. A heatmap chunk keeps a checksum of
+  its cells at level 0.
 - **Fetching back and materializing coarse levels.** Before reporting missing chunks for a coarse
   window, the engine tries `store.materialize(level, start, end)`: when finer levels underneath are
   still resident, evicted coarse chunks rebuild immediately with zero fetch and no `partial` answer.
@@ -122,7 +135,8 @@ file differ, this one says what the library does now. The measurements are in
   back, any deferred coarse view is materialized immediately before sending the `notice`, preventing
   thrashing under tight limits. A request the view left is cancelled (`marksCancel`), and a failure
   or refusal pauses the series' next request, 1 s doubling to 30 s, once per round of requests
-  however many of them failed.
+  however many of them failed. Requests that come during the pause, of a view that moves on, wait for
+  its end; new data for the series ends it.
 - **Waiting.** A removal or in-place correction that would read, move or rebuild from marks let go
   (including evicted coarse chunks and their level-0 dependencies) is queued while those chunks are
   fetched; later changes wait behind it, and `setData` drops them. It asks for the chunks at its
@@ -247,7 +261,8 @@ file differ, this one says what the library does now. The measurements are in
   chart without bars: they share a single hidden line series whose bars the engine keeps equal to the
   sorted, deduplicated union of all contributors' buckets (`MarksTimeline`), one per heatmap column or
   per `interval` milliseconds that hold marks (a minute by default for a scatter). Appends, prepends,
-  corrections, removals, and removing individual contributors keep the union exact; the hidden line
+  corrections, removals, and removing individual contributors keep the union exact, also over marks
+  let go (section 4.7); the hidden line
   series is removed once the last contributing mark series is removed. Like the datafeed, `timeline`
   is not saved with the state.
 - The engine protocol gains `prepend`, `correct`, and `delete` marks changes, `bounds` on

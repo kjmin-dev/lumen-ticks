@@ -34,7 +34,7 @@ export interface MarkSeriesOptionsCommon {
 	 * The most marks (scatter points, heatmap cells) a frame draws from. A view that holds more is
 	 * drawn from a coarser level of detail, whose marks are then wider than a pixel: the frame keeps
 	 * its time and the picture loses detail. The default is what a frame can afford (see the
-	 * measurements in the documentation); it applies from the next rows the view asks for.
+	 * measurements in the documentation); `Infinity` sets no limit.
 	 */
 	maxMarks: number;
 }

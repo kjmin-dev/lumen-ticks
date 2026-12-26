@@ -1,4 +1,5 @@
 import { DEFAULT_PRICE_SCALE_ID, type LineStyle } from '../options.js';
+import { type Fail, type Plain, type Where, conform } from '../shared/conform.js';
 
 /** The built-in drawing tools. */
 export type DrawingType =
@@ -108,10 +109,12 @@ export interface DrawingInput {
 	type: DrawingType;
 	points: readonly DrawingPoint[];
 	options?: Partial<DrawingOptions>;
-	/** Kept if given and unused, otherwise a new one is made. */
+	/** One that is not taken; a new one is made without it, or for an empty one. */
 	id?: string;
 	zIndex?: number;
+	/** 0, the only pane there is. */
 	pane?: number;
+	/** The default scale without it, or for an empty one. */
 	priceScaleId?: string;
 	version?: number;
 }
@@ -155,7 +158,10 @@ export interface DrawingApi {
 	/** Replaces the points; as many as the tool has (see `POINT_COUNTS`). */
 	setPoints(points: readonly DrawingPoint[]): void;
 	options(): Readonly<DrawingOptions>;
-	/** Merges options; values left out or undefined keep theirs. */
+	/**
+	 * Merges options; values left out or undefined keep theirs. A value of the wrong kind throws, and
+	 * nothing changes.
+	 */
 	applyOptions(options: Partial<DrawingOptions>): void;
 	setZIndex(zIndex: number): void;
 	/** Puts it above every other drawing. */
@@ -184,7 +190,10 @@ export type DrawingStateEvent = 'selected' | 'hovered';
  * a handle snap to the open, high, low or close of their bar.
  */
 export interface DrawingsApi {
-	/** Adds a drawing, also from the state another chart's `toJSON` returned. */
+	/**
+	 * Adds a drawing, also from the state another chart's `toJSON` returned. Throws for one that is
+	 * malformed: every drawing on a chart can be saved and restored.
+	 */
 	add(drawing: DrawingInput): DrawingApi;
 	get(id: string): DrawingApi | null;
 	/** Every drawing, bottom to top. */
@@ -211,16 +220,29 @@ export interface DrawingsApi {
 	subscribe(event: DrawingStateEvent, handler: (drawing: DrawingApi | null) => void): () => void;
 }
 
-/** Options of a new drawing of `type`: the defaults of its tool, then `options`. */
-export function drawingOptions(type: DrawingType, options: Partial<DrawingOptions> | undefined): DrawingOptions {
-	const merged: DrawingOptions = { ...BASE_OPTIONS, ...FILLS[type] };
-	if (options !== undefined) {
-		for (const key of Object.keys(options) as (keyof DrawingOptions)[]) {
-			const value = options[key];
-			if (value !== undefined) {
-				(merged as unknown as Record<string, unknown>)[key] = key === 'levels' ? [...(value as number[])] : value;
-			}
-		}
-	}
-	return merged;
+/** The options a new drawing of `type` has when it is given none. */
+export function drawingOptions(type: DrawingType): DrawingOptions {
+	return { ...BASE_OPTIONS, ...FILLS[type] };
+}
+
+const OPTIONS_TEMPLATE = BASE_OPTIONS as unknown as Plain;
+
+/**
+ * Takes the options `given` sets over into `options`. A value of the wrong kind throws with `fail`,
+ * which gets `where` and the key: a drawing that took it could be saved but not restored. Keys no
+ * drawing has are ignored, as in a state.
+ */
+export function takeOptions(
+	given: unknown,
+	options: DrawingOptions,
+	where: Where = () => 'options',
+	fail: Fail = failDrawing,
+): DrawingOptions {
+	conform(given, OPTIONS_TEMPLATE, where, fail, '', options as unknown as Plain);
+	return options;
+}
+
+/** Throws for a drawing the application gave that is not one. */
+export function failDrawing(path: string, reason: string): never {
+	throw new Error(`lumen-ticks: invalid drawing: ${path} ${reason}`);
 }

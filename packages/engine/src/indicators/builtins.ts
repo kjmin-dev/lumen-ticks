@@ -99,7 +99,7 @@ export const bollinger: IndicatorDefinition = {
 	params: [period(20), { name: 'multiplier', default: 2, min: 0, max: 1000 }],
 	windowed: true,
 	kernel: bollingerKernel,
-	stateSize: constant(6),
+	stateSize: constant(7),
 	lookback: window(0),
 	warmup: window(0),
 };
