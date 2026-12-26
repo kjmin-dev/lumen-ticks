@@ -139,4 +139,65 @@ describe('indicators under a memory limit', () => {
 		const expected = computeIndicator(sma, new Float64Array([20]), [values])[0]!;
 		expect(Array.from(derived(core, 11))).toEqual(Array.from(expected));
 	});
+
+	it('computes every row again after a change that was given up, also when history is prepended', () => {
+		const core = new EngineCore();
+		const older = 1000;
+		run(core, { type: 'add', series: 1, kind: 'line', fetchable: true });
+		run(core, { type: 'set', series: 1, count: COUNT - older, data: rows(older, COUNT) });
+		const indicator = (period: number): EngineEvent =>
+			run(core, {
+				type: 'indicator',
+				id: 10,
+				name: 'sma',
+				params: [period],
+				inputs: [{ series: 1, column: 1 }],
+				outputs: [11],
+			});
+		indicator(20);
+		while (core.backgroundStep()) {
+			// The levels and the values with period 20.
+		}
+		core.takeNotice();
+		run(core, { type: 'limit', bytes: core.byteLength - COUNT * 16 + CHUNK * 4 });
+		while (core.backgroundStep()) {
+			// Rows over the limit go between commands.
+		}
+		const source = (request: FetchRequest): Float64Array => rows(request.start + older, request.end + older);
+		let online = false;
+		const wanted: FetchRequest[] = [];
+		const work = (): void => {
+			for (let i = 0; i < 200; i++) {
+				core.backgroundStep();
+				wanted.push(...(core.takeNotice()?.fetch ?? []));
+				// The requests of now: one that fails is asked for again, as the chart does after its pause.
+				for (const request of wanted.splice(0)) {
+					const data = online ? source(request) : null;
+					const count = data === null ? 0 : data.length / 2;
+					wanted.push(...(run(core, { type: 'rows', request: request.id, count, data }).fetch ?? []));
+				}
+			}
+		};
+		// The period changes while the datafeed is out of reach: the values with period 20 stay.
+		indicator(50);
+		work();
+		expect(core.busy).toBe(false);
+		// The datafeed is back, and history arrives.
+		online = true;
+		run(core, { type: 'prepend', series: 1, count: older, data: rows(0, older) });
+		work();
+		expect(core.busy).toBe(false);
+		let event = run(core, { type: 'window', level: 0, start: -older, count: COUNT, capacity: COUNT });
+		wanted.push(...(event.fetch ?? []));
+		while (event.window === undefined) {
+			const request = wanted.shift()!;
+			const data = source(request);
+			event = run(core, { type: 'rows', request: request.id, count: data.length / 2, data });
+			wanted.push(...(event.fetch ?? []));
+		}
+		const got = event.window.series.find(entry => entry.series === 11)!.data;
+		const expected = computeIndicator(sma, new Float64Array([50]), [values], -older)[0]!;
+		// Only the first 8,192 or so had period 50 when the prepend was spliced into the old values.
+		expect(got.findIndex((value, i) => !Object.is(value, expected[i]))).toBe(-1);
+	});
 });

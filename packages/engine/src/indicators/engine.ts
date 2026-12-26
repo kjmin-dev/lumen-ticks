@@ -93,6 +93,11 @@ interface Instance {
 	changed: number;
 	/** First row from which the last recomputation left the values unchanged (Infinity: none). */
 	unchangedFrom: number;
+	/**
+	 * A recomputation was given up: the live values belong to older inputs or parameters, so the
+	 * next one cannot keep any of them.
+	 */
+	outdated: boolean;
 	read: InputReader;
 }
 
@@ -334,6 +339,7 @@ export class IndicatorEngine {
 				job: null,
 				changed: Infinity,
 				unchangedFrom: Infinity,
+				outdated: false,
 				read: (input, from, to, out, offset) => this._readInput(created, input, from, to, out, offset),
 			};
 			instance = created;
@@ -437,13 +443,14 @@ export class IndicatorEngine {
 
 	/**
 	 * Rows `[from, to)` could not be fetched again. A recomputation waiting for them is given up:
-	 * the values on screen stay, and the next change tries again.
+	 * the values on screen stay, and the next change computes all of them again.
 	 */
 	public rowsFailed(from: number, to: number): void {
 		for (const instance of this._instances) {
 			const waiting = instance.job?.waiting ?? NaN;
 			if (waiting >= from && waiting < to) {
 				instance.job = null;
+				instance.outdated = true;
 				// Readers cannot assume these values settled anywhere.
 				instance.unchangedFrom = Infinity;
 			}
@@ -546,7 +553,13 @@ export class IndicatorEngine {
 			if (from < runner.position) {
 				// A correction of a committed row, recomputed here if it is recent and its rows are all held.
 				const start = (from >> CHUNK_SHIFT) << CHUNK_SHIFT;
-				if (job !== null || end - start > SYNC_ROWS || !host.ensure(start, end, start) || !runner.rewind(from)) {
+				if (
+					job !== null ||
+					instance.outdated ||
+					end - start > SYNC_ROWS ||
+					!host.ensure(start, end, start) ||
+					!runner.rewind(from)
+				) {
 					this._schedule(instance, NaN);
 					continue;
 				}
@@ -673,6 +686,10 @@ export class IndicatorEngine {
 	 * whose inputs changed anywhere.
 	 */
 	private _schedule(instance: Instance, oldFirst: number): void {
+		if (instance.outdated) {
+			// Splicing into values of other parameters would leave one output with two of them.
+			oldFirst = NaN;
+		}
 		const job = instance.job;
 		if (job === null) {
 			instance.job = {
@@ -863,6 +880,7 @@ export class IndicatorEngine {
 		instance.pyramid = pyramid;
 		instance.runner = runner;
 		instance.job = null;
+		instance.outdated = false;
 		instance.unchangedFrom = Infinity;
 		this._swapped = true;
 		this._fresh.add(instance);
