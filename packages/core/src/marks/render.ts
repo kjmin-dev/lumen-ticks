@@ -964,6 +964,19 @@ export function heatRowSpan(layout: HeatLayout, from: number, to: number, out: {
 	out.high = low < high ? high : 0;
 }
 
+/**
+ * The row of a price grid that covers `price`: the `r` with `priceStart + r * priceStep` at or below it
+ * and the next edge above. The quotient alone can round to the row below for a price on an edge, which
+ * is where the levels of a book are.
+ */
+export function gridRowAt(price: number, priceStart: number, priceStep: number): number {
+	const row = Math.floor((price - priceStart) / priceStep);
+	if (priceStart + (row + 1) * priceStep <= price) {
+		return row + 1;
+	}
+	return priceStart + row * priceStep > price ? row - 1 : row;
+}
+
 const SPAN = { low: 0, high: 0 };
 
 /** Shared pixel boundaries for Canvas 2D, WebGL2 and WebGPU. */

@@ -235,6 +235,19 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(heat.valueAt(104 * MINUTE, 89.9)).toBeNull();
 	});
 
+	it('reads the cell that starts at a price for the price itself', async () => {
+		await withBars();
+		const heat = t.chart.addSeries('heatmap');
+		// The levels of a book, as an application writes them: 95.05 is 95 + 1 * 0.05 but for rounding.
+		heat.setData({ ...grid(10, 200, (_, r) => r), priceStart: 95, priceStep: 0.05 });
+		await t.settle();
+		const levels = Array.from({ length: 200 }, (_, r) => Number((95 + r * 0.05).toFixed(2)));
+		expect(levels.map(price => heat.valueAt(105 * MINUTE, price))).toEqual(levels.map((_, r) => r));
+		expect(heat.valueAt(105 * MINUTE, 94.999)).toBeNull();
+		expect(heat.valueAt(105 * MINUTE, 95.049)).toBe(0);
+		expect(heat.valueAt(105 * MINUTE, 105)).toBeNull();
+	});
+
 	it('ends a single heatmap column at the next logical bar', async () => {
 		await withBars();
 		const heat = t.chart.addSeries('heatmap');

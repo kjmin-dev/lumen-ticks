@@ -41,6 +41,7 @@ import {
 	drawScatter,
 	drawScatterCells,
 	emptyBox,
+	gridRowAt,
 	makeStamp,
 	pointPixels,
 	priceExtent,
@@ -1465,8 +1466,7 @@ export class HeatmapSeries extends MarkSeries implements HeatmapSeriesApi {
 		}
 		const column = window.upperBound(time) - 1;
 		// The column's cells from the grid row of its first one.
-		const row =
-			Math.floor((price - window.priceStart) / window.priceStep) - (column < 0 ? 0 : window.cellOffset(column));
+		const row = gridRowAt(price, window.priceStart, window.priceStep) - (column < 0 ? 0 : window.cellOffset(column));
 		if (column < 0 || !(row >= 0 && row < window.cellLength(column))) {
 			return null;
 		}
