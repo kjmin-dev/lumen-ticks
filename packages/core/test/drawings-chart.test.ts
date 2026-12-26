@@ -805,6 +805,46 @@ describe('drawings on a chart', () => {
 			expect(() => restored.add({ type: 'trendLine', points: [] })).toThrow(/2 points/);
 		});
 
+		it('reports a change of order only when there is one', async () => {
+			const drawings = t.chart.drawings();
+			const [a, b, c] = [0, 1, 2].map(i => drawings.add(trend(920 + i, 980))) as [DrawingApi, DrawingApi, DrawingApi];
+			const changed: DrawingApi[] = [];
+			drawings.subscribe('changed', drawing => changed.push(drawing));
+			c.bringToFront();
+			a.sendToBack();
+			expect(changed).toEqual([]);
+			expect([a.zIndex, c.zIndex]).toEqual([0, 0]);
+			a.bringToFront();
+			a.bringToFront();
+			c.sendToBack();
+			c.sendToBack();
+			expect(changed).toEqual([a, c]);
+			expect(drawings.list()).toEqual([c, b, a]);
+			// The highest index is that of a drawing removed since.
+			a.remove();
+			b.bringToFront();
+			expect(changed).toEqual([a, c]);
+		});
+
+		it('leaves a removed drawing alone: no event, no selection', async () => {
+			const drawings = t.chart.drawings();
+			const line = drawings.add(trend(920, 980));
+			const other = drawings.add(trend(930, 990));
+			line.remove();
+			const events: string[] = [];
+			drawings.subscribe('changed', () => events.push('changed'));
+			drawings.subscribe('selected', drawing => events.push(`selected ${drawing === null ? 'none' : drawing.id}`));
+			line.setZIndex(5);
+			line.bringToFront();
+			line.applyOptions({ color: '#ff0000' });
+			drawings.select(line);
+			expect(drawings.selected()).toBeNull();
+			expect(events).toEqual([]);
+			drawings.select(other);
+			drawings.select(line);
+			expect(events).toEqual([`selected ${other.id}`, 'selected none']);
+		});
+
 		it('orders drawings by z-index', async () => {
 			const drawings = t.chart.drawings();
 			const a = drawings.add(trend(920, 980));

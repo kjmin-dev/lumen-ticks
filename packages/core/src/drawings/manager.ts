@@ -306,8 +306,9 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	}
 
 	public select(drawing: DrawingApi | string | null): void {
-		const target = drawing === null ? null : typeof drawing === 'string' ? this._byId.get(drawing) : drawing;
-		this._select(target === undefined ? null : (target as Drawing));
+		const target = drawing === null ? undefined : this._byId.get(typeof drawing === 'string' ? drawing : drawing.id);
+		// A drawing that was removed, or is another chart's, selects nothing, as an unknown id does.
+		this._select(target !== undefined && (typeof drawing === 'string' || drawing === target) ? target : null);
 	}
 
 	public selected(): DrawingApi | null {
@@ -356,12 +357,29 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	}
 
 	public reorder(drawing: Drawing): void {
+		if (!drawing.alive) {
+			return;
+		}
 		const entry = this._host.layers.entryOf(drawing);
 		if (entry !== undefined) {
 			entry.requestUpdate();
 		}
 		this._noteZ(drawing.zIndex);
 		this._emit('changed', drawing);
+	}
+
+	public outermost(top: boolean): Drawing | null {
+		const layer = this._host.layers.normal;
+		layer.sort();
+		const entries = layer.entries;
+		for (let i = 0; i < entries.length; i++) {
+			const entry = entries[top ? entries.length - 1 - i : i]!;
+			// Not the application's primitives, nor a drawing that is still being placed.
+			if (entry.owner === this && this._byId.has((entry.primitive as Drawing).id)) {
+				return entry.primitive as Drawing;
+			}
+		}
+		return null;
 	}
 
 	public zRange(): { min: number; max: number } {

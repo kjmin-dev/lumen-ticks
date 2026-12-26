@@ -51,6 +51,8 @@ export interface DrawingOwner {
 	remove(drawing: Drawing): void;
 	/** Highest and lowest `zIndex` among the drawings. */
 	zRange(): { min: number; max: number };
+	/** The drawing on top of all others, or below them. */
+	outermost(top: boolean): Drawing | null;
 }
 
 // Layout of `Drawing.geometry`, CSS pixels in the pane.
@@ -254,16 +256,14 @@ export class Drawing implements PanePrimitive, DrawingApi {
 	}
 
 	public bringToFront(): void {
-		const { max } = this._owner.zRange();
-		if (this.zIndex <= max) {
-			this.setZIndex(max + 1);
+		if (this._owner.outermost(true) !== this) {
+			this.setZIndex(this._owner.zRange().max + 1);
 		}
 	}
 
 	public sendToBack(): void {
-		const { min } = this._owner.zRange();
-		if (this.zIndex >= min) {
-			this.setZIndex(min - 1);
+		if (this._owner.outermost(false) !== this) {
+			this.setZIndex(this._owner.zRange().min - 1);
 		}
 	}
 
