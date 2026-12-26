@@ -35,6 +35,7 @@ export {
 	type GridLineOptions,
 	type GridOptions,
 	type HistogramOptions,
+	type InteractionOptions,
 	type LayoutOptions,
 	type LineOptions,
 	type LineStyle,

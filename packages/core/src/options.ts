@@ -204,8 +204,47 @@ export interface ChartAccessibilityOptions {
 	keyBindings: Required<ChartKeyBindings>;
 }
 
+/**
+ * What the pointer, the wheel and touches do with the chart. A gesture the chart does not take is
+ * left to the page. The keyboard navigator and the drawing tools are not affected.
+ */
+export interface InteractionOptions {
+	/**
+	 * Dragging the pane scrolls time, and moves the price scales that do not autoscale. When off, a
+	 * horizontal swipe scrolls the page where it can.
+	 */
+	drag: boolean;
+	/** A flick keeps scrolling with decaying speed. Never where the system asks for reduced motion. */
+	kinetic: boolean;
+	/** Two fingers on the pane zoom time and move it with them. When off, they zoom the page. */
+	pinch: boolean;
+	/**
+	 * What the wheel does over the chart:
+	 *
+	 * - `zoom` (default): it zooms, and scrolls time sideways; the page does not scroll.
+	 * - `modifier`: it zooms with the Ctrl or ⌘ key held, which a trackpad pinch counts as, and scrolls
+	 *   time sideways; without the key the page scrolls. For a chart inside a page that scrolls.
+	 * - `page`: every wheel event is the page's.
+	 */
+	wheel: 'zoom' | 'modifier' | 'page';
+	/**
+	 * Who gets a vertical swipe that starts on the pane: the `chart` (default), or the `page`, which
+	 * then scrolls. Horizontal swipes stay the chart's.
+	 */
+	verticalSwipe: 'chart' | 'page';
+	/** Dragging, the wheel, a pinch and a double click on a price axis scale it. */
+	priceAxis: boolean;
+	/**
+	 * Milliseconds a finger rests on the pane before it moves the crosshair instead of the bars. The
+	 * crosshair stays when the finger is lifted, until the next tap. 0 turns it off.
+	 */
+	longPress: number;
+}
+
 export interface ChartOptions {
 	accessibility: ChartAccessibilityOptions;
+	/** Gestures of the pointer, the wheel and touches. Like the size, not part of saved state. */
+	interaction: InteractionOptions;
 	/** Width in CSS pixels. Ignored while `autoSize` is on. */
 	width: number;
 	/** Height in CSS pixels. Ignored while `autoSize` is on. */
@@ -345,6 +384,15 @@ function crosshairLine(): CrosshairLineOptions {
 /** Defaults without colors; `resolveOptions` lays a theme over them. */
 export const BASE_OPTIONS: ChartOptions = {
 	accessibility: { label: 'Financial chart', description: '', keyBindings: defaultChartKeymap.bindings },
+	interaction: {
+		drag: true,
+		kinetic: true,
+		pinch: true,
+		wheel: 'zoom',
+		verticalSwipe: 'chart',
+		priceAxis: true,
+		longPress: 400,
+	},
 	width: 600,
 	height: 300,
 	autoSize: true,

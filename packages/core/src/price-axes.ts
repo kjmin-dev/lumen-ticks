@@ -558,6 +558,10 @@ export class PriceAxes {
 			layer.release();
 		}
 		layer.setVisible(visible);
+		// An axis the pointer scales takes every swipe, whatever the pane leaves to the page.
+		const scales = this._settings.options.interaction.priceAxis;
+		layer.canvas.style.cursor = scales ? 'ns-resize' : 'default';
+		layer.canvas.style.touchAction = scales ? 'none' : '';
 	}
 
 	/** Has the widths of the axes fitted again by the next frame: fonts or formats may differ. */

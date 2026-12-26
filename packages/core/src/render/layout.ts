@@ -70,7 +70,7 @@ export class ChartLayout {
 		this.root.style.position = 'relative';
 		this.root.style.overflow = 'hidden';
 		this.pane = new Layer(doc, true);
-		this.mainAxis = axisLayer(doc);
+		this.mainAxis = new Layer(doc, true);
 		this.timeAxis = new Layer(doc, true);
 		this.overlay = new Layer(doc, false);
 		this.overlay.canvas.style.pointerEvents = 'none';
@@ -88,7 +88,7 @@ export class ChartLayout {
 		if (this._destroyed) {
 			return null;
 		}
-		const layer = axisLayer(this.root.ownerDocument);
+		const layer = new Layer(this.root.ownerDocument, true);
 		this.root.insertBefore(layer.canvas, this.overlay.canvas);
 		this.dirty = true;
 		return layer;
@@ -287,11 +287,4 @@ export class ChartLayout {
 		}
 		this.watermarkFont = `${options.watermark.fontSize * ratio}px ${fontFamily}`;
 	}
-}
-
-/** The canvas of a price axis; dragging it scales the axis. */
-function axisLayer(doc: Document): Layer {
-	const layer = new Layer(doc, true);
-	layer.canvas.style.cursor = 'ns-resize';
-	return layer;
 }

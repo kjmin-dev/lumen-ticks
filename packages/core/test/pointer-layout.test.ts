@@ -219,9 +219,12 @@ describe('pointer input and layout reads', () => {
 
 	it('pinches around the middle of two touches and keeps scrolling after a flick', () => {
 		left = 30;
-		// Each finger moves in an event of its own, so the pinch is two zooms around two middles.
+		// Each finger moves in an event of its own, so the pinch is two zooms around two middles, and the
+		// bar that was in the middle before each is there after it.
 		const reference = Object.assign(Object.create(Object.getPrototypeOf(scale())), scale()) as TimeScale;
+		reference.scrollBy(-25);
 		reference.zoomAt(275, 1.5);
+		reference.scrollBy(25);
 		reference.zoomAt(300, 200 / 150);
 		touch('pointerdown', 1, left + 250, 0);
 		touch('pointerdown', 2, left + 350, 0);

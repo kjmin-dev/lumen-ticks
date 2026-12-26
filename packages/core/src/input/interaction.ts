@@ -1,5 +1,6 @@
 import { INVALIDATE_CURSOR, INVALIDATE_LIGHT, type Invalidation } from '../model/invalidation.js';
 import type { TimeScale } from '../model/time-scale.js';
+import type { InteractionOptions } from '../options.js';
 
 /**
  * Takes presses that land on something it edits (a drawing) instead of panning. Positions are CSS
@@ -21,6 +22,8 @@ export interface PointerDelegate {
 export interface InteractionHost {
 	/** The time scale that panning and zooming act on. */
 	readonly scale: TimeScale;
+	/** Which gestures the chart takes. */
+	interaction(): Readonly<InteractionOptions>;
 	/** Left edge of the pane in the chart element, in CSS pixels. */
 	paneLeft(): number;
 	/** Size of the pane in CSS pixels. */
@@ -64,6 +67,11 @@ const KINETIC_DAMPING = 0.997;
 const KINETIC_WINDOW = 100;
 const WHEEL_ZOOM_RATE = 0.002;
 const PINCH_ZOOM_RATE = 0.01;
+/**
+ * The most one wheel event with the control key zooms, as a power of e: about a notch of a wheel. A
+ * trackpad pinch sends many small steps; a real wheel with the key held sends one of a hundred.
+ */
+const PINCH_ZOOM_MOST = 0.25;
 const LINE_HEIGHT = 16;
 /**
  * Farthest a press may move, in CSS pixels, and still be a click when released: as far as a press
@@ -90,7 +98,8 @@ const GESTURE_STRIDE = 4;
 
 /**
  * Pointer and wheel input: dragging pans, the wheel and two-finger pinch zoom around the pointer,
- * a touch release keeps scrolling with decaying speed, and a hovering mouse moves the crosshair.
+ * a touch release keeps scrolling with decaying speed, and a hovering mouse moves the crosshair. A
+ * finger that rests on the pane takes the crosshair along instead, which stays until the next tap.
  * Over a price axis, dragging, the wheel and a pinch (a trackpad's, or two fingers that start on
  * the axis) scale that axis instead, and a double click on it resets it; dragging the pane up or
  * down moves the price scales that do not autoscale. The axis under the pointer is the element the
@@ -107,6 +116,8 @@ export class Interaction {
 	private readonly _host: InteractionHost;
 	private readonly _pointers = new Map<number, { x: number; y: number }>();
 	private _pinchDistance = 0;
+	/** Client x of the point between the fingers of a pinch, as of its last move. */
+	private _pinchMiddle = 0;
 	private _velocity = 0;
 	private _lastStep = 0;
 	private _sampleTime = 0;
@@ -163,11 +174,16 @@ export class Interaction {
 	private _clickPendingDelegated = false;
 	private _clickPendingX = 0;
 	private _clickPendingY = 0;
+	/** Waits for a finger to have rested long enough to move the crosshair; null for none. */
+	private _longPress: ReturnType<typeof setTimeout> | null = null;
+	/** The finger that moves the crosshair, or -1. */
+	private _tracker = -1;
+	/** A finger left the crosshair where it is: the next tap hides it. */
+	private _crosshairLeft = false;
 
 	public constructor(element: HTMLElement, host: InteractionHost) {
 		this._element = element;
 		this._host = host;
-		element.style.touchAction = 'none';
 		element.style.userSelect = 'none';
 		element.style.cursor = 'crosshair';
 		element.addEventListener('pointerdown', this._onDown);
@@ -177,6 +193,24 @@ export class Interaction {
 		element.addEventListener('pointerleave', this._onLeave);
 		element.addEventListener('wheel', this._onWheel, { passive: false });
 		element.addEventListener('dblclick', this._onDoubleClick);
+		element.addEventListener('contextmenu', this._onContextMenu);
+	}
+
+	/** Follows the options that tell the browser which gestures are left to it. */
+	public apply(): void {
+		const { drag, pinch, verticalSwipe } = this._host.interaction();
+		const element = this._element;
+		const left: string[] = [];
+		if (!drag) left.push('pan-x');
+		if (verticalSwipe === 'page') left.push('pan-y');
+		if (!pinch) left.push('pinch-zoom');
+		element.style.touchAction = left.length === 0 ? 'none' : left.join(' ');
+		// The browser asks before each swipe only while it may take one. A finger that moves the
+		// crosshair keeps it from scrolling the page.
+		element.removeEventListener('touchmove', this._onTouchMove);
+		if (left.length > 0) {
+			element.addEventListener('touchmove', this._onTouchMove, { passive: false });
+		}
 	}
 
 	public destroy(): void {
@@ -188,6 +222,10 @@ export class Interaction {
 		element.removeEventListener('pointerleave', this._onLeave);
 		element.removeEventListener('wheel', this._onWheel);
 		element.removeEventListener('dblclick', this._onDoubleClick);
+		element.removeEventListener('contextmenu', this._onContextMenu);
+		element.removeEventListener('touchmove', this._onTouchMove);
+		this._endLongPress();
+		this._tracker = -1;
 		this._pointers.clear();
 		this._axis = null;
 		this._pinchAxis = null;
@@ -284,6 +322,10 @@ export class Interaction {
 					delegate.cancelGesture();
 				}
 			} else {
+				if (!host.interaction().drag) {
+					lastX = clientX;
+					lastY = clientY;
+				}
 				if (clientX !== lastX) {
 					host.scale.scrollBy(clientX - lastX);
 					host.invalidate(INVALIDATE_LIGHT);
@@ -353,7 +395,12 @@ export class Interaction {
 		if (event.pointerType === 'mouse' && event.button !== 0) {
 			return;
 		}
+		const target = this._host.priceAxisAt(event.target);
+		if (target !== null && this._pointers.size === 0 && !this._host.interaction().priceAxis) {
+			return;
+		}
 		this._velocity = 0;
+		this._endLongPress();
 		this._pressButtons = event.buttons !== 0;
 		// A second pointer makes a pinch or a pan of the first, not a click.
 		this._clickPointer = -1;
@@ -372,15 +419,16 @@ export class Interaction {
 			this._gestureCount = this._gestureStart;
 			this._gesturePointer = -1;
 			this._gestureStart = -1;
-			if (first !== undefined && first.x !== pressX) {
+			const { drag } = this._host.interaction();
+			if (drag && first !== undefined && first.x !== pressX) {
 				this._pan(first.x - pressX);
 				this._host.invalidate(INVALIDATE_LIGHT);
 			}
-			if (first !== undefined && first.y !== pressY) {
+			if (drag && first !== undefined && first.y !== pressY) {
 				this._push(OP_PRICE_PAN, pressY, first.y - pressY);
 				this._host.invalidate(INVALIDATE_CURSOR);
 			}
-		} else if (this._pointers.size === 0 && this._host.priceAxisAt(event.target) === null) {
+		} else if (this._pointers.size === 0 && target === null) {
 			// Not on a price axis, which the pointer scales whatever drawings there are.
 			const delegate = this._host.pointerDelegate();
 			if (delegate !== null && delegate.active) {
@@ -391,9 +439,11 @@ export class Interaction {
 		}
 		this._pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (this._pointers.size === 1) {
-			this._axis = this._host.priceAxisAt(event.target);
+			this._axis = target;
 			this._pinchAxis = null;
 		} else {
+			// The crosshair stays where the first finger had it.
+			this._tracker = -1;
 			// A pinch: on the axis the first finger pressed, it scales that axis.
 			if (this._pointers.size === 2) {
 				this._pinchAxis = this._axis;
@@ -406,9 +456,14 @@ export class Interaction {
 			this._clickY = event.clientY;
 			this._clickSlop = event.pointerType === 'mouse' ? CLICK_SLOP_MOUSE : CLICK_SLOP_TOUCH;
 			this._clickDelegated = this._gesturePointer === event.pointerId;
+			const { longPress } = this._host.interaction();
+			if (event.pointerType === 'touch' && longPress > 0) {
+				this._longPress = setTimeout(this._onLongPress, longPress);
+			}
 		}
 		this._element.setPointerCapture?.(event.pointerId);
 		this._pinchDistance = this._distance();
+		this._pinchMiddle = this._middle();
 		this._sampleTime = event.timeStamp;
 		this._sampleX = event.clientX;
 		this._previousTime = event.timeStamp;
@@ -440,8 +495,14 @@ export class Interaction {
 			if (fromX * fromX + fromY * fromY > this._clickSlop * this._clickSlop) {
 				// A drag.
 				this._clickPointer = -1;
+				this._endLongPress();
 			}
 		}
+		if (event.pointerId === this._tracker) {
+			this._hover(event);
+			return;
+		}
+		const options = host.interaction();
 		if (event.pointerId === this._gesturePointer) {
 			this._pushGesture(GESTURE_MOVE, event);
 			if (event.pointerType !== 'touch') {
@@ -453,18 +514,19 @@ export class Interaction {
 			const distance = this._distance();
 			if (this._pinchDistance > 0 && distance > 0) {
 				const axis = this._pinchAxis;
-				let middle = 0;
-				for (const other of this._pointers.values()) {
-					middle += axis === null ? other.x : other.y;
-				}
-				middle /= this._pointers.size;
+				const middle = this._middle();
 				if (axis !== null) {
 					// Fingers moving apart show less of the axis, around the price between them.
 					this._pushAxisZoom(axis, middle, this._pinchDistance / distance);
-				} else {
+				} else if (options.pinch) {
+					// The bars between the fingers stay between them, also when both move the same way.
+					if (options.drag && middle !== this._pinchMiddle) {
+						this._pan(middle - this._pinchMiddle);
+					}
 					this._push(OP_PINCH_ZOOM, middle, distance / this._pinchDistance);
 					host.invalidate(INVALIDATE_LIGHT);
 				}
+				this._pinchMiddle = middle;
 			}
 			this._pinchDistance = distance;
 			return;
@@ -473,11 +535,11 @@ export class Interaction {
 			this._axis.dragBy(dy);
 			return;
 		}
-		if (dx !== 0) {
+		if (dx !== 0 && options.drag) {
 			this._pan(dx);
 			host.invalidate(INVALIDATE_LIGHT);
 		}
-		if (dy !== 0) {
+		if (dy !== 0 && options.drag) {
 			this._push(OP_PRICE_PAN, this._pressClientY, dy);
 			host.invalidate(INVALIDATE_CURSOR);
 		}
@@ -498,10 +560,20 @@ export class Interaction {
 			return;
 		}
 		this._element.releasePointerCapture?.(event.pointerId);
+		this._endLongPress();
 		this._pinchDistance = this._distance();
+		this._pinchMiddle = this._middle();
+		if (event.pointerId === this._tracker) {
+			this._tracker = -1;
+			this._crosshairLeft = true;
+			return;
+		}
 		if (event.pointerId === this._clickPointer) {
 			this._clickPointer = -1;
-			if (event.type === 'pointerup' && this._host.clicksWanted()) {
+			if (event.type === 'pointerup' && event.pointerType === 'touch' && this._crosshairLeft) {
+				// A tap that puts the crosshair away is not a click on the bar under it.
+				this._hideCrosshair();
+			} else if (event.type === 'pointerup' && this._host.clicksWanted()) {
 				// Where it is in the pane, and whether a drawing took it, is known in the next frame.
 				this._clickPending = true;
 				this._clickPendingDelegated = this._clickDelegated;
@@ -533,6 +605,9 @@ export class Interaction {
 			return;
 		}
 		const velocity = (event.clientX - this._previousX) / elapsed;
+		if (!this._kinetic()) {
+			return;
+		}
 		if (Math.abs(velocity) >= KINETIC_MIN_SPEED) {
 			this._velocity = velocity;
 			this._lastStep = event.timeStamp;
@@ -541,45 +616,121 @@ export class Interaction {
 	};
 
 	private readonly _onLeave = (event: PointerEvent): void => {
-		if (!this._pointers.has(event.pointerId)) {
-			this._hoverPending = false;
-			this._host.setCrosshair(0, 0, false);
-			this._host.invalidate(INVALIDATE_CURSOR);
+		// A finger leaves when it is lifted: the crosshair it moved stays.
+		if (!this._pointers.has(event.pointerId) && !(event.pointerType === 'touch' && this._crosshairLeft)) {
+			this._hideCrosshair();
+		}
+	};
+
+	/** The finger pressed first has rested: from here on it moves the crosshair. */
+	private readonly _onLongPress = (): void => {
+		this._longPress = null;
+		const pointer = this._clickPointer;
+		const position = this._pointers.get(pointer);
+		// Not when a drawing took the press, which it answers in the frame after it.
+		if (position === undefined || this._pointers.size !== 1 || this._gesturePointer === pointer) {
+			return;
+		}
+		this._clickPointer = -1;
+		this._tracker = pointer;
+		this._crosshairLeft = true;
+		this._hoverAt(position.x, position.y);
+	};
+
+	/** The browser's own menu for a long press would take the finger away from the chart. */
+	private readonly _onContextMenu = (event: Event): void => {
+		if (this._tracker >= 0) {
+			event.preventDefault();
+		}
+	};
+
+	private readonly _onTouchMove = (event: TouchEvent): void => {
+		if (this._tracker >= 0 && event.cancelable) {
+			event.preventDefault();
 		}
 	};
 
 	private readonly _onWheel = (event: WheelEvent): void => {
-		event.preventDefault();
 		const host = this._host;
+		const { wheel, priceAxis } = host.interaction();
+		const modifier = event.ctrlKey || event.metaKey;
+		const sideways = !event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY);
+		if (wheel === 'page' || (wheel === 'modifier' && !modifier && !sideways)) {
+			return;
+		}
+		event.preventDefault();
 		const unit = event.deltaMode === 1 ? LINE_HEIGHT : event.deltaMode === 2 ? host.paneHeight() : 1;
 		const deltaX = event.deltaX * unit;
 		const deltaY = event.deltaY * unit;
 		this._velocity = 0;
-		if (!event.ctrlKey && Math.abs(deltaX) > Math.abs(deltaY)) {
+		if (sideways) {
 			this._pan(-deltaX);
 		} else if (deltaY !== 0) {
 			// Browsers report a trackpad pinch as a wheel event with the control key set and small deltas.
-			const rate = event.ctrlKey ? PINCH_ZOOM_RATE : WHEEL_ZOOM_RATE;
+			const power = event.ctrlKey
+				? Math.min(PINCH_ZOOM_MOST, Math.max(-PINCH_ZOOM_MOST, deltaY * PINCH_ZOOM_RATE))
+				: deltaY * WHEEL_ZOOM_RATE;
 			const axis = host.priceAxisAt(event.target);
 			if (axis !== null) {
 				// Over a price axis: that axis, around the price under the pointer. Up shows less.
-				this._pushAxisZoom(axis, event.clientY, Math.exp(deltaY * rate));
+				if (priceAxis) {
+					this._pushAxisZoom(axis, event.clientY, Math.exp(power));
+				}
 				return;
 			}
-			this._push(OP_WHEEL_ZOOM, event.clientX, Math.exp(-deltaY * rate));
+			this._push(OP_WHEEL_ZOOM, event.clientX, Math.exp(-power));
 		}
 		host.invalidate(INVALIDATE_LIGHT);
 	};
 
 	private readonly _onDoubleClick = (event: MouseEvent): void => {
-		this._host.priceAxisAt(event.target)?.resetScale();
+		if (this._host.interaction().priceAxis) {
+			this._host.priceAxisAt(event.target)?.resetScale();
+		}
 	};
 
 	private _hover(event: PointerEvent): void {
+		if (event.pointerType !== 'touch') {
+			this._crosshairLeft = false;
+		}
+		this._hoverAt(event.clientX, event.clientY);
+	}
+
+	private _hoverAt(x: number, y: number): void {
 		this._hoverPending = true;
-		this._hoverX = event.clientX;
-		this._hoverY = event.clientY;
+		this._hoverX = x;
+		this._hoverY = y;
 		this._host.invalidate(INVALIDATE_CURSOR);
+	}
+
+	private _hideCrosshair(): void {
+		this._crosshairLeft = false;
+		this._hoverPending = false;
+		this._host.setCrosshair(0, 0, false);
+		this._host.invalidate(INVALIDATE_CURSOR);
+	}
+
+	private _endLongPress(): void {
+		if (this._longPress !== null) {
+			clearTimeout(this._longPress);
+			this._longPress = null;
+		}
+	}
+
+	/** Whether a flick scrolls on: not where the system asks for less motion. */
+	private _kinetic(): boolean {
+		const { drag, kinetic } = this._host.interaction();
+		const view = this._element.ownerDocument.defaultView;
+		return drag && kinetic && view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches !== true;
+	}
+
+	/** Client position between the pointers held: along the price axis for a pinch of one, else across. */
+	private _middle(): number {
+		let sum = 0;
+		for (const pointer of this._pointers.values()) {
+			sum += this._pinchAxis === null ? pointer.x : pointer.y;
+		}
+		return sum / Math.max(1, this._pointers.size);
 	}
 
 	/** Pans at once, or after the zooms that wait: a pan and a zoom do not commute. */

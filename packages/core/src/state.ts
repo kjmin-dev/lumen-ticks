@@ -53,6 +53,7 @@ export const ENVIRONMENT_OPTIONS = [
 	'memoryLimit',
 	'markRenderer',
 	'accessibility',
+	'interaction',
 ] as const;
 
 /**

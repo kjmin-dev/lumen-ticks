@@ -42,6 +42,7 @@ import {
 	type ChartOptions,
 	DEFAULT_PRICE_SCALE_ID,
 	type DeepPartial,
+	type InteractionOptions,
 	type LineOptions,
 	type PriceScaleOptions,
 	mergeOptions,
@@ -865,6 +866,10 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 		crosshair.hoverDirty = true;
 	}
 
+	public interaction(): Readonly<InteractionOptions> {
+		return this._settings.options.interaction;
+	}
+
 	public clicksWanted(): boolean {
 		return this._events.click.active;
 	}
@@ -1091,6 +1096,7 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 	private _applyResolved(options: ChartOptions): void {
 		this._layout.root.style.backgroundColor = options.layout.background;
 		this._accessibility.apply(options.accessibility);
+		this._interaction.apply();
 		this._axes.sync(options);
 		this._paneRenderer.applyOptions(options);
 		this._layout.timeAxis.setVisible(options.timeScale.visible);
