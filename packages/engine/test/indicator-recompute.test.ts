@@ -1,5 +1,14 @@
 import { resolve as resolvePath } from 'node:path';
-import { CHUNK_ROWS, EngineCore, type IndicatorDefinition, computeIndicator, unpackPatches } from '@lumen-ticks/engine';
+import {
+	CHUNK_ROWS,
+	EngineCore,
+	type EngineEvent,
+	type IndicatorDefinition,
+	computeIndicator,
+	highest,
+	sma,
+	unpackPatches,
+} from '@lumen-ticks/engine';
 import { beforeEach, describe, expect, it } from 'vitest';
 import PLUGIN, { counts } from './fixtures/plugin';
 import { line, ohlcv, run, ticks } from './helpers';
@@ -205,5 +214,75 @@ describe('rows recomputed', () => {
 		expect(counts.momentum).toBe(CHUNK_ROWS);
 		expect(counts.decay).toBe(CHUNK_ROWS);
 		check(core, 0, { high: values, low: values, close: values });
+	});
+});
+
+/** Bytes an indicator over the highs of twelve chunks holds with window `value`. */
+function held(definition: IndicatorDefinition, value: number): number {
+	const core = new EngineCore();
+	run(core, { type: 'add', series: MAIN, kind: 'ohlcv' });
+	run(core, { type: 'set', series: MAIN, count: COUNT, data: ohlcv(COUNT) });
+	drain(core);
+	const before = core.byteLength;
+	const outputs = [11];
+	const inputs = [{ series: MAIN, column: 2 }];
+	run(core, { type: 'indicator', id: 10, name: definition.name, params: [value], inputs, outputs });
+	drain(core);
+	return core.byteLength - before;
+}
+
+describe('memory of a long window', () => {
+	it('does not grow with a copy of the window per chunk', () => {
+		const period = 3 * CHUNK_ROWS;
+		for (const definition of [highest, sma]) {
+			// The work buffer of two columns and one copy of the window: not eleven of them.
+			expect(held(definition, period) - held(definition, 20)).toBeLessThan(3.1 * period * 8);
+		}
+	});
+
+	it('corrects bars near the end in place, and others from the rows in front of them', () => {
+		const period = 2 * CHUNK_ROWS;
+		const core = new EngineCore();
+		const data = ohlcv(COUNT);
+		run(core, { type: 'add', series: MAIN, kind: 'ohlcv' });
+		run(core, { type: 'set', series: MAIN, count: COUNT, data: data.slice() });
+		const inputs = [{ series: MAIN, column: 2 }];
+		run(core, { type: 'indicator', id: 10, name: 'highest', params: [period], inputs, outputs: [11] });
+		drain(core);
+		const high = Array.from(data.subarray(2 * COUNT, 3 * COUNT));
+		for (const at of [COUNT - 5, 5 * CHUNK_ROWS + 7]) {
+			high[at] = 1e6 - at;
+			const event: EngineEvent = run(core, ticks([MAIN, at * MIN, 1, high[at]!, 1, 1, 1]));
+			expect(event.computing).toBeUndefined();
+			const { window } = run(core, { type: 'window', level: 0, start: 0, count: COUNT, capacity: COUNT });
+			const got = window!.series.find(entry => entry.series === 11)!.data;
+			const want = computeIndicator(highest, new Float64Array([period]), [high])[0]!;
+			expect(want.findIndex((value, i) => !Object.is(value, got[i]))).toBe(-1);
+		}
+	});
+
+	it('corrects a bar of the last chunk although the rows in front of it were let go', () => {
+		const core = new EngineCore();
+		const count = COUNT + 2;
+		const values = Array.from({ length: count }, (_, i) => Math.sin(i / 100));
+		const times = values.map((_, i) => i * MIN);
+		run(core, { type: 'add', series: MAIN, kind: 'line', fetchable: true });
+		run(core, { type: 'set', series: MAIN, count, data: line(times, values) });
+		// One window shorter and one longer than what is kept of every chunk.
+		for (const [id, period] of [
+			[10, 200],
+			[20, 5000],
+		] as const) {
+			const inputs = [{ series: MAIN, column: 1 }];
+			run(core, { type: 'indicator', id, name: 'sma', params: [period], inputs, outputs: [id + 1] });
+		}
+		drain(core);
+		run(core, { type: 'limit', bytes: 1 });
+		drain(core);
+		expect(core.memory.evictable).toBe(0);
+		const event = run(core, ticks([MAIN, times[count - 2]!, 3]));
+		expect(event.fetch).toBeUndefined();
+		expect(event.computing).toBeUndefined();
+		expect(event.waiting).toBeUndefined();
 	});
 });

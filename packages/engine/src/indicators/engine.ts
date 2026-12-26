@@ -111,11 +111,6 @@ const SYNC_ROWS = 4 * CHUNK_ROWS;
 /** Rows let go under the memory limit that a recomputation asks for ahead of where it reads. */
 const FETCH_AHEAD = 16 * CHUNK_ROWS;
 
-/** Largest chunk boundary not above `index`. */
-function chunkFloor(index: number): number {
-	return (index >> CHUNK_SHIFT) << CHUNK_SHIFT;
-}
-
 /** Smallest chunk boundary (global index multiple of the chunk size) at or above `index`. */
 function chunkCeil(index: number): number {
 	return ((index + CHUNK_ROWS - 1) >> CHUNK_SHIFT) << CHUNK_SHIFT;
@@ -510,7 +505,7 @@ export class IndicatorEngine {
 			}
 			const atEnd = store.end > end;
 			const last = end - 1;
-			if (atEnd && !(this._held(instance, chunkFloor(last), end) && runner.rewind(last))) {
+			if (atEnd && !(this._held(instance, runner.rewindFrom(last), end) && runner.rewind(last))) {
 				this._schedule(instance, NaN);
 				continue;
 			}
@@ -677,7 +672,7 @@ export class IndicatorEngine {
 	 */
 	private _correct(instance: Instance, runner: Runner, store: ChunkedStore, from: number, to: number): number {
 		const position = runner.position;
-		if (!this._held(instance, chunkFloor(from), Math.min(position, chunkCeil(from + 1)))) {
+		if (!this._held(instance, runner.rewindFrom(from), Math.min(position, chunkCeil(from + 1)))) {
 			return NaN;
 		}
 		const live = runner.snapshot();

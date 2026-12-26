@@ -35,7 +35,10 @@ typed arrays only, so a WASM build can replace a kernel without other changes.
   state at every boundary. Its values become a function of their window alone, whatever row the
   computation started from.
 - The runner keeps a checkpoint of state and carry at every boundary it passes, so a computation
-  can restart at any chunk: `stateSize + lookback × inputs` numbers per 8,192 rows.
+  can restart at any chunk: `stateSize + lookback × inputs` numbers per 8,192 rows. A windowed one
+  that looks back more than 1,024 rows keeps only the last: with a window of 98,280 rows (52 weeks
+  of minute bars) the copies took more memory than the bars. At the other boundaries it starts with
+  zero state and reads the carry from its inputs again.
 
 **Determinism, as tested.** These hold bit for bit:
 

@@ -8,6 +8,14 @@ import type { IndicatorDefinition } from './definition.js';
 export type InputReader = (input: number, from: number, to: number, out: Float64Array, offset: number) => void;
 
 /**
+ * Longest carry a windowed runner keeps at every chunk boundary: 8 KB per input. A longer one, such
+ * as a 52-week high of minute bars (98,280 rows), would take several times the memory of the bars; it
+ * is kept at the last boundary only, where corrections are common, and read from the inputs again
+ * at the others.
+ */
+const CARRY_ROWS = 1024;
+
+/**
  * Runs one indicator's kernel along the main timeline: the committed position, the kernel state
  * and the carry (the last `lookback` input rows before the position), plus checkpoints of both at
  * every chunk boundary passed, so a computation can restart there.
@@ -39,7 +47,10 @@ export class Runner {
 	public readonly state: Float64Array;
 	private readonly _scratch: Float64Array;
 	private readonly _read: InputReader;
-	/** State followed by the carry, at each chunk boundary passed, by grid number. */
+	/**
+	 * State followed by the carry, at each chunk boundary passed, by grid number. A windowed runner may
+	 * lack some (see `CARRY_ROWS`), since it can start at any boundary from its inputs alone.
+	 */
 	private readonly _checkpoints = new Map<number, Float64Array>();
 
 	public constructor(definition: IndicatorDefinition, params: Float64Array, read: InputReader) {
@@ -151,11 +162,31 @@ export class Runner {
 			return true;
 		}
 		const checkpoint = this._checkpoints.get(grid);
-		if (checkpoint === undefined) {
+		if (checkpoint !== undefined) {
+			this.restore(checkpoint, start);
+			return true;
+		}
+		if (!this.windowed) {
 			return false;
 		}
-		this.restore(checkpoint, start);
+		// The kernel starts fresh at the boundary, and the carry is rows of the inputs.
+		const from = Math.max(this.first, start - this.lookback);
+		const missing = this.lookback - (start - from);
+		for (let i = 0; i < this.inputs; i++) {
+			const base = i * this.stride;
+			this.buffer.fill(NaN, base, base + missing);
+			this._read(i, from, start, this.buffer, base + missing);
+		}
+		this.state.fill(0);
+		this.position = start;
 		return true;
+	}
+
+	/** First input row that `rewind(row)` and the computation after it read. */
+	public rewindFrom(row: number): number {
+		const grid = row >> CHUNK_SHIFT;
+		const start = grid << CHUNK_SHIFT;
+		return Math.max(this.first, this._checkpoints.has(grid) ? start : start - this.lookback);
 	}
 
 	/** A copy of the state followed by the carry, for `restore` at the position they belong to. */
@@ -255,6 +286,9 @@ export class Runner {
 		if (checkpoint !== undefined) {
 			this._copyTo(checkpoint);
 			return;
+		}
+		if (this.windowed && this.lookback > CARRY_ROWS) {
+			this._checkpoints.clear();
 		}
 		this._checkpoints.set(grid, this.snapshot());
 	}
