@@ -133,7 +133,7 @@ export interface MarksUpdate {
 	priceStart: number;
 	/** Heatmap: cells per column as given. */
 	rows: number;
-	/** Extremes of every value the series has taken since its last `set`; NaN without one. */
+	/** Extremes of every finite value the series has taken since its last `set`; NaN without one. */
 	valueMin: number;
 	valueMax: number;
 	time: Float64Array;

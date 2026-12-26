@@ -75,7 +75,8 @@ edge of the bar their time falls on.
 
 **Colors.** `palette` is the name of a built-in palette (`viridis`, `inferno`, `turbo`, `greys`,
 `heat`, `blue-red`) or an array of colors from the lowest value to the highest. The lowest and
-highest are those the series has held since its last `setData`, so colors do not shift while the
+highest are those the series has held since its last `setData` (infinite ones aside, which take the
+color of their end), so colors do not shift while the
 view moves; `valueMin` and `valueMax` fix them instead (values beyond an end you fix take its color,
 also while every value is beyond it), and `valueScale: 'log'` spreads the palette
 over the logarithm of the values. Colors are written `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`,

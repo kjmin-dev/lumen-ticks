@@ -761,7 +761,8 @@ export class HeatmapStore implements MarksStore {
 		for (let r = 0; r < rows; r++) {
 			const value = values[at + r]!;
 			target[into + r] = value;
-			if (value === value) {
+			// Neither for a cell without a value nor for an infinite one (see `ScatterStore`).
+			if (value - value === 0) {
 				this._valueMin = Math.min(this._valueMin, value);
 				this._valueMax = Math.max(this._valueMax, value);
 			}

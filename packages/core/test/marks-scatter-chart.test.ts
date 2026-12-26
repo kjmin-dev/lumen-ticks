@@ -225,6 +225,15 @@ describe('scatter sizes, densities and the point at a pixel, on a chart', () => 
 		expect(t.at(...x160)).toBe(palette[255]);
 	});
 
+	it('gives an infinite value the last color, and leaves the others theirs', async () => {
+		const palette = buildPalette(GREY);
+		const scatter = t.chart.addSeries('scatter', { pointSize: 3, palette: GREY });
+		scatter.setData([valued(150, 1), valued(160, 3), valued(170, Infinity), valued(180, -Infinity)]);
+		await t.settle();
+		const colors = [150, 160, 170, 180].map(minute => t.at(...t.center(scatter, minute * MINUTE, 100)));
+		expect(colors).toEqual([palette[0], palette[255], palette[255], palette[0]]);
+	});
+
 	it('colors values and densities below a valueMin that nothing reaches with the first color', async () => {
 		const palette = buildPalette(GREY);
 		const scatter = t.chart.addSeries('scatter', { pointSize: 3, palette: GREY, valueMin: 100 });

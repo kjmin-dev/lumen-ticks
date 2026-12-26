@@ -101,6 +101,23 @@ describe('marks through the engine client', () => {
 		engine.destroy();
 	});
 
+	it('leaves infinite values out of the range of the values', async () => {
+		const engine = createEngine({ worker: false });
+		const got = collect(engine);
+		const scatter = engine.addMarks('scatter');
+		// 1e39 is infinite as a 32-bit float.
+		engine.changeMarks(scatter, { op: 'set', data: rows([1, 2, 3, 4], [1, 1, 1, 1], [5, Infinity, 1e39, 7]) });
+		engine.requestMarks(scatter, request(0, 10, 1));
+		const book = engine.addMarks('heatmap');
+		engine.changeMarks(book, { op: 'set', data: heat(3, 2, (c, r) => (r === 0 ? c + 1 : -Infinity)) });
+		engine.requestMarks(book, request(0, 1e9, 1));
+		await engine.whenIdle();
+		expect([got.marks[0]!.valueMin, got.marks[0]!.valueMax]).toEqual([5, 7]);
+		expect([...got.marks[0]!.values]).toEqual([5, Infinity, Infinity, 7]);
+		expect([got.marks[1]!.valueMin, got.marks[1]!.valueMax]).toEqual([1, 3]);
+		engine.destroy();
+	});
+
 	it('answers without rows when the client holds what the view needs', async () => {
 		const engine = createEngine({ worker: false });
 		const got = collect(engine);

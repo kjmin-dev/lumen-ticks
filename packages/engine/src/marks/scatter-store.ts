@@ -1681,7 +1681,9 @@ export class ScatterStore implements MarksStore {
 	private _extremes(price: number, value: number): void {
 		this._priceMin = Math.min(this._priceMin, price);
 		this._priceMax = Math.max(this._priceMax, price);
-		if (value === value) {
+		// An infinite value (a ratio by zero, a number too large for a 32-bit float) would leave no range
+		// to spread the palette over: it takes the color of the end it lies beyond.
+		if (value - value === 0) {
 			this._valueMin = Math.min(this._valueMin, value);
 			this._valueMax = Math.max(this._valueMax, value);
 		}
