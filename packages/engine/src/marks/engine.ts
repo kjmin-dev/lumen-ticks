@@ -369,7 +369,15 @@ export class MarksEngine {
 			update.partial = true;
 		}
 		const end = store.first(selection.level) + store.total(selection.level);
+		// The rows the client names are up to date only where they are those it was sent last, with every
+		// patch since. A patch on its way when it asked, or an answer it drops for a newer one, leaves it
+		// with others, which patches meant for the window sent last did not reach.
+		const sent = hosted.subscription;
 		if (
+			sent !== null &&
+			sent.level === request.heldLevel &&
+			sent.start === request.heldStart &&
+			sent.end === request.heldEnd &&
 			request.generation === hosted.generation &&
 			request.heldLevel === selection.level &&
 			request.heldStart <= selection.start &&
