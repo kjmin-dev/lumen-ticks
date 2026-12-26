@@ -76,7 +76,7 @@ or take the one the chart gives (`series-1`, `indicator-1`, ... in the order the
   not do so during a restore.
 - **The view** is saved as the times at the edges of the pane, not bar indexes, so it comes back to
   the same times with more history loaded or at another resolution. With no bars yet it waits for
-  them; a view set afterwards (`fitContent`, ...) wins. Price scales that do not autoscale get their
+  them, and with a single one for the second, which tells how far apart they are; a view set afterwards (`fitContent`, ...) wins. Price scales that do not autoscale get their
   range back.
 
 What cannot be saved stays as it is on the chart that restores: the size (`width`, `height`,

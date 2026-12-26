@@ -486,6 +486,35 @@ describe('chart state', () => {
 			expect(t.chart.timeScale().getVisibleLogicalRange()!.to).toBeCloseTo(4999.5, 1);
 		});
 
+		it('waits for a second bar when the first load is a single one', async () => {
+			const t = testChart();
+			const series = t.chart.addSeries('candlestick', { id: 'main' });
+			t.chart.restoreState({
+				version: 1,
+				view: { timeRange: { from: -20 * MINUTE, to: 5 * MINUTE }, priceRanges: {} },
+			});
+			series.setData(candles(1));
+			await t.settle();
+			// The bars have about the width new charts give them, not the least there is.
+			const first = t.chart.timeScale().getVisibleLogicalRange()!;
+			expect(first.to - first.from).toBeLessThan(640 / t.chart.options().timeScale.barSpacing);
+			// Still the view of the chart, for a state saved meanwhile.
+			expect(t.chart.saveState().view!.timeRange).toEqual({ from: -20 * MINUTE, to: 5 * MINUTE });
+			series.update({ time: MINUTE, open: 100, high: 101, low: 99, close: 100 });
+			await t.settle();
+			const range = t.chart.timeScale().getVisibleLogicalRange()!;
+			expect(range.from).toBeCloseTo(-20, 6);
+			expect(range.to).toBeCloseTo(5, 6);
+		});
+
+		it('saves no times for the view of a single bar', async () => {
+			const t = testChart();
+			t.chart.addSeries('candlestick', { id: 'main' }).setData(candles(1));
+			await t.settle();
+			expect(t.chart.saveState().view!.timeRange).toBeNull();
+			expect(t.chart.timeScale().getVisibleRange()).toBeNull();
+		});
+
 		it('gives way to a view set after the restore', async () => {
 			const { state } = await configured();
 			const t = testChart();

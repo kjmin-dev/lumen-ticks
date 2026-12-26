@@ -331,12 +331,16 @@ export class TimeIndex {
 	 * that has no answer at or beyond an end of the timeline (its ends are known only while something
 	 * uses positions), the time the rows or buckets held at that end give: beyond the raw rows at
 	 * their median spacing, as the engine places times there; from buckets, at the spacing of the
-	 * bucket at the end. NaN when nothing held reaches that far.
+	 * bucket at the end. NaN when nothing held reaches that far, and with a single bar, which says
+	 * nothing about how much time the bars beside it would take.
 	 */
 	public estimateTime(position: number, coarse: LevelWindow | null): number {
-		const known = this.timeAt(position, coarse);
 		const first = this._first;
 		const last = this._end - 1;
+		if (last === first) {
+			return NaN;
+		}
+		const known = this.timeAt(position, coarse);
 		if (known === known || position !== position || last < first) {
 			return known;
 		}

@@ -306,12 +306,13 @@ export class StateIo {
 
 	/**
 	 * Shows the times of a restored view as soon as the timeline can place them: at once when the
-	 * bars around them are held, otherwise when the engine's answer is in, or when there are bars.
+	 * bars around them are held, otherwise when the engine's answer is in, or when there are bars. A
+	 * single bar has no spacing to place other times at, so the view waits for the second.
 	 */
 	public resolveView(): void {
 		const view = this._pendingView;
 		const scale = this._scale;
-		if (view === null || scale.isEmpty || scale.width <= 0) {
+		if (view === null || scale.end - scale.first < 2 || scale.width <= 0) {
 			return;
 		}
 		const times = this._times;

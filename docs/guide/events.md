@@ -75,7 +75,7 @@ The time range is that of the edges of the pane: between bars and beyond the end
 as the timeline places them (see [drawings](drawings.md)), so `setVisibleRange(getVisibleRange())`
 shows the same view. `setVisibleRange` shows the times as soon as they can be placed: at once when
 the bars around them are held, otherwise once the data engine has placed them. `getVisibleRange`
-returns null without bars, and where the rows at an edge are not held yet; the event then waits for
+returns null without bars or with a single one, and where the rows at an edge are not held yet; the event then waits for
 them.
 
 ## Coordinates
