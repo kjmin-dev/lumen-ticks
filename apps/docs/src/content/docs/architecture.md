@@ -1,14 +1,14 @@
 ---
 title: Architecture
-description: Core design principles, worker-backed columnar storage, level-of-detail pyramids, and shared page resources behind Lumen Ticks.
+description: How Lumen Ticks splits work between the main thread and the worker engine, stores data in columnar chunks, builds level-of-detail pyramids, and shares browser resources.
 ---
 
-Lumen Ticks is built around four engineering principles established in [docs/design.md](https://github.com/kjmin-dev/lumen-ticks/blob/main/docs/design.md):
+Lumen Ticks follows four core design rules from [docs/design.md](https://github.com/kjmin-dev/lumen-ticks/blob/main/docs/design.md):
 
-1. **Per-frame work is bounded by visible pixels; per-tick work is constant.**
-2. **Algorithms (level of detail, incremental indicator state) come before low-level optimization.**
+1. **Per-frame work scales with visible pixels; per-tick work stays constant.**
+2. **Algorithmic wins (level of detail, incremental indicator state) come before micro-optimization.**
 3. **Every optimization must pass a measured browser benchmark gate before landing.**
-4. **Zero host-page requirements.** Workers, WebGPU, WebGL2, and `SharedArrayBuffer` are all optional and fall back cleanly.
+4. **No special host-page requirements.** Workers, WebGPU, WebGL2, and `SharedArrayBuffer` are optional and fall back cleanly.
 
 ## Process split
 
@@ -26,25 +26,25 @@ Main thread                              Data engine (worker; time-sliced on mai
 └───────────────────────────────┘
 ```
 
-- **Single owner**: only the data engine owns full bar history, mark history, and indicator state. The main thread keeps a sliding window around the viewport plus coarse LOD levels, swapping in raw bars asynchronously after fast scrolls.
-- **Atomic tick patches**: a live tick goes to the engine, which responds with one patch carrying the updated tail bar, affected LOD buckets, and the updated tail value of every indicator together — bars and indicators never disagree by a frame.
-- **Identical asynchronous interface**: whether running inside a Web Worker or time-sliced in short main-thread slices, calling code uses the exact same protocol.
+- **Single owner**: Only the data engine holds full bar history, mark history, and indicator state. The main thread keeps a sliding window around the viewport plus coarse LOD levels, swapping in raw bars asynchronously after fast scrolls.
+- **Single patch per tick**: Each live tick goes to the engine, which replies with one patch containing the updated tail bar, affected LOD buckets, and updated tail values for every indicator. Bars and indicators never fall out of sync by a frame.
+- **Same async protocol everywhere**: Whether the engine runs in a Web Worker or in short slices on the main thread, the calling code uses the exact same protocol.
 
-## Chunked columnar store & LOD pyramid
+## Chunked columnar store and LOD pyramid
 
-- Bars are stored in fixed **8,192-row chunks** of `Float64Array` columns (`time`, `open`, `high`, `low`, `close`, `volume`) inside a deque, giving O(1) prepends and appends with stable signed global indexes.
-- Under a `memoryLimit` with a [datafeed](/guides/datafeed/), distant chunks are evicted while retaining time summaries and checksums so refetched chunks are validated on return.
-- Coarse **level-of-detail pyramids** group bars by powers of 4 starting at 16 (`16, 64, 256, ...`), preserving first open, highest high, lowest low, last close, and min/max extremes for line and indicator outputs.
+- Bars are stored in fixed **8,192-row chunks** of `Float64Array` columns (`time`, `open`, `high`, `low`, `close`, `volume`) inside a deque. Prepends and appends run in O(1) time with stable signed global indexes.
+- When `memoryLimit` is set with a [datafeed](/guides/datafeed/), distant chunks are evicted while keeping time summaries and checksums to validate data when it is fetched again.
+- **Level-of-detail pyramids** group bars by powers of 4 starting at 16 (`16, 64, 256, ...`), keeping the first open, highest high, lowest low, last close, and min/max extremes for lines and indicator outputs.
 
-## Layered rendering & GPU mark backends
+## Layered rendering and GPU mark backends
 
-- **Three Canvas 2D pane layers** (series, drawings, crosshair/overlay) plus dedicated axis canvases minimize redraw area. When a tick changes only the tail bar on a GPU-rasterized canvas, `redraw: 'auto'` repaints only the affected device-pixel columns.
-- **Mark series** (`heatmap` and `scatter`) render through per-chart selectable backends: `webgl2` (default, shared GL context per document), `webgpu` (compute/instanced specialized paths with automatic WebGL2 and Canvas 2D fallback), or `canvas2d` pixel buffers.
-- **Shared page resources**: multiple charts on one page share a bounded worker pool, a single two-phase `requestAnimationFrame` loop (all DOM reads before all writes), one `ResizeObserver`, one `IntersectionObserver` (pausing off-screen draws), and shared time-zone offset tables.
+- **Three Canvas 2D pane layers** (series, drawings, crosshair/overlay) plus separate axis canvases keep redraw areas small. When a tick only changes the latest bar on a GPU-rasterized canvas, `redraw: 'auto'` repaints only the affected device-pixel columns.
+- **Mark series** (`heatmap` and `scatter`) render on a per-chart backend: `webgl2` (default, sharing one GL context per document), `webgpu` (specialized compute and instanced paths with automatic fallback to WebGL2 and Canvas 2D), or `canvas2d`.
+- **Shared page resources**: Multiple charts on one page share a bounded worker pool, one two-phase `requestAnimationFrame` loop (all DOM reads before all writes), one `ResizeObserver`, one `IntersectionObserver` (pausing off-screen draws), and shared time-zone offset tables.
 
-## Deep-dive design documents
+## Design documents
 
-The repository preserves the full design document and per-stage decision records:
+Full design records and per-stage notes live in the repository:
 
 - [High-performance chart engine design](https://github.com/kjmin-dev/lumen-ticks/blob/main/docs/design.md)
 - [Stage 2: Level of detail & memory limit](https://github.com/kjmin-dev/lumen-ticks/blob/main/docs/design/stage-2.md)

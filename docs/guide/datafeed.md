@@ -1,48 +1,40 @@
-# History on demand: datafeed and memory limit
+# Datafeed and memory limit
 
 ```ts
 const chart = createChart(element, { memoryLimit: 64 * 1024 * 1024 });
 const candles = chart.addSeries('candlestick', {
 	datafeed: {
-		// Bars with times in [from, to] (UTC ms, inclusive): `countBack` of them, oldest first, in
-		// any format setData accepts. `signal` is aborted once the bars are no longer needed.
+		// Return bars in [from, to] (UTC ms, inclusive): `countBack` bars, oldest first, in any
+		// format setData accepts. `signal` aborts if the viewport moves away before completion.
 		getBars: ({ from, to, signal }) => fetchBars(symbol, '1m', from, to, { signal }),
 	},
 });
 candles.setData(history);
 ```
 
-With a datafeed, the engine may let go of bars far from the view once it holds more than
-`memoryLimit` bytes, and asks the datafeed for them when the view comes back. The levels of detail
-stay in memory, so zoomed-out views keep drawing and the finest level is shown while bars are on
-their way; bars fetched again are usually drawn in the frame after the view changed. A chunk of
-8,192 bars let go keeps only a summary (its first and last time and checksums), against which the
-bars that come back are checked: bars that differ in number or time are refused with a console
-warning. Values may differ: a bar corrected at the source while it was let go comes back corrected.
-A request whose bars the view no longer needs is aborted through `signal`; one that failed is tried
-again after a pause that grows from 1 s to 30 s. The same bars are never requested twice at once.
+When you configure both `memoryLimit` and a `datafeed`, the engine evicts raw bar chunks far from the viewport whenever memory exceeds the cap, then fetches them back via `getBars` if the user scrolls back.
 
-The datafeed contract covers changes of history too:
+Level-of-detail pyramids always stay resident in memory, so zoomed-out views render immediately and the finest LOD acts as a placeholder while raw chunks load (usually appearing on the next frame). Each evicted 8,192-bar chunk retains its boundary timestamps and checksums:
+
+- **Validation:** Refetched chunks whose bar count or timestamps do not match are rejected with a console warning. Price values are allowed to differ, so historical corrections applied at your backend appear automatically when refetched.
+- **Deduplication & retries:** The same chunk is never requested twice concurrently. Requests that scroll out of view are aborted via `signal`, and failed requests retry with exponential backoff from 1 s up to 30 s.
+
+## Historical edits and resolution switches
+
+The datafeed contract supports corrections, deletions, and symbol/resolution switches:
 
 ```ts
-// A correction of any existing bar, also one let go: it applies once that bar is back.
+// Correct any existing bar (including evicted ones; applied when refetched).
 candles.update({ time: someOldTime, open, high, low, close });
-// Bars removed at the source. At either end the other bars keep their indexes; in the middle the
-// bars on the shorter side move over.
+// Delete bars removed at the source. Deleting at either end preserves other indexes;
+// deleting in the middle shifts the shorter side.
 candles.removeBars({ from: firstRemovedTime, to: lastRemovedTime });
-// Another resolution (or symbol), with a datafeed for it: requests for the old bars are aborted.
+// Switch resolution or symbol with a new datafeed; in-flight requests for the old feed abort.
 candles.setData(fiveMinuteHistory, { datafeed: fiveMinuteFeed });
 ```
 
-The limit applies to every series with a datafeed; a series without one is never let go. While
-other series are drawn on the main series' timeline it keeps the time of every bar, which merging
-them takes. The limit is a target: the bars around the view, the first and last chunk of each series
-and the levels always stay. The [design](../design.md) (section 8) explains the choices.
+## Memory cap behavior and indicators
 
-Indicator outputs are never let go and count toward the limit. An indicator recomputed over bars
-that were let go (after a prepend, a parameter change, a correction or a deletion) fetches them
-again from the datafeed, a window at a time. A correction recomputes the indicators that read the
-series from that bar on until their values no longer depend on it: in place with the tick if that is
-within about 30,000 bars, in the background otherwise. A deletion of the last bars is followed in
-place, others of the main series in the background. Old values stay on screen meanwhile, except
-after a deletion in the middle of the main series, whose bars then have other indexes.
+- `memoryLimit` applies only to series with a `datafeed` (series without one are never evicted). It acts as a soft target: the viewport window, the first and last chunks of each series, and LOD pyramids always remain in memory. When secondary series align to the main timeline, the main series retains its timestamp column. See section 8 of [docs/design.md](../design.md) for details.
+- Indicator outputs are never evicted and count toward `memoryLimit`. If an indicator needs to recompute across evicted bars (after a prepend, parameter change, correction, or deletion), the engine fetches those bars back from the datafeed one window at a time.
+- Correcting a bar recomputes dependent indicators forward until they converge—inline with the tick if within ~30,000 bars, or in the background otherwise. Deleting tail bars updates inline; other deletions on the main series recompute in the background. Previous indicator values stay on screen during background recomputation, except after a mid-history deletion that shifts bar indexes.

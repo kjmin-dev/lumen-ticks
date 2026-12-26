@@ -1,7 +1,7 @@
-# Images of the chart
+# Screenshots
 
 ```ts
-await chart.whenIdle(); // everything handed over so far is on screen
+await chart.whenIdle(); // wait for pending data and indicators to finish painting
 const canvas = chart.takeScreenshot();
 canvas.toBlob(blob => {
 	link.href = URL.createObjectURL(blob!);
@@ -9,10 +9,8 @@ canvas.toBlob(blob => {
 });
 ```
 
-`takeScreenshot` puts the layers of the chart together on a canvas of its own: background, series,
-drawings, markers, axes and labels, in device pixels. The crosshair is left out unless you ask for it
-with `{ crosshair: true }`. Changes that wait for a frame, such as an option set the line before, are
-drawn first. Data the engine is still working on is not in the picture, hence the `whenIdle`.
+`takeScreenshot()` composites all chart layers onto a new offscreen canvas at device-pixel resolution: background, series, drawings, markers, axes, and labels. The crosshair is omitted by default; pass `{ crosshair: true }` to include it.
 
-What is not on the chart's canvases, such as a legend of your own above it, is not in the image: draw
-it on the canvas you get.
+Pending visual changes (such as an `applyOptions` call right before `takeScreenshot`) are flushed automatically before capture. Async work still running in the data engine is not waited for, so call `await chart.whenIdle()` first if you just loaded data or changed indicators.
+
+HTML elements rendered outside the chart's canvases (such as a custom DOM legend or toolbar) are not included—you can draw them onto the returned canvas yourself before exporting.

@@ -1,8 +1,8 @@
 # Keyboard navigation and screen readers
 
-Each chart has one keyboard stop for exploring its data. Tab to the chart to show the navigator and its current reading. Tab or Shift+Tab moves on to the next or previous control on the page. Mounting a chart and receiving data preserve the page's focus.
+Every chart exposes a single tab stop so keyboard and screen-reader users can step through data without getting trapped inside the widget. Press `Tab` to focus the chart navigator and hear its current reading; press `Tab` or `Shift+Tab` again to move to the next or previous control on the page. Mounting charts and receiving live data never steal focus.
 
-Give each chart a name that identifies its instrument and interval. The optional description can explain units or the data source. Series IDs identify individual readings.
+Give each chart a descriptive `label` identifying the instrument and timeframe, plus an optional `description` for units or data source. Series IDs are used to label individual readings.
 
 ```ts
 const chart = createChart(container, {
@@ -12,47 +12,52 @@ const chart = createChart(container, {
 chart.addSeries('candlestick', { id: 'Bid', precision: 5 }).setData(bars);
 ```
 
-## Controls
+## Default keyboard controls
 
-| Action ID                      | Default keys               | Effect                                             |
-| ------------------------------ | -------------------------- | -------------------------------------------------- |
-| `previous` / `next`            | Left or Down / Right or Up | Inspect the previous or next sample.               |
-| `pageBackward` / `pageForward` | Page Down / Page Up        | Move by the number of samples in the current view. |
-| `first` / `last`               | Home / End                 | Inspect the first or last sample on the timeline.  |
-| `zoomIn` / `zoomOut`           | Plus or equals / hyphen    | Zoom around the inspected position.                |
-| `fitContent`                   | 0                          | Fit the timeline to the pane.                      |
-| `refresh`                      | Enter                      | Refresh the selected values after live updates.    |
+| Action ID                      | Default keys               | Behavior                                          |
+| ------------------------------ | -------------------------- | ------------------------------------------------- |
+| `previous` / `next`            | Left or Down / Right or Up | Move to the previous or next bar (or LOD bucket). |
+| `pageBackward` / `pageForward` | Page Down / Page Up        | Jump by one viewport width.                       |
+| `first` / `last`               | Home / End                 | Jump to the first or last bar on the timeline.    |
+| `zoomIn` / `zoomOut`           | `+` or `=` / `-`           | Zoom around the currently focused bar.            |
+| `fitContent`                   | `0`                        | Fit the entire timeline to the pane.              |
+| `refresh`                      | `Enter`                    | Re-read the focused bar after live tick updates.  |
 
-The navigator starts at the rightmost visible bar. Moving beyond the viewport scrolls the chart and requests its usual data window. At coarse levels of detail, each step visits an aggregate bucket. The reading identifies the covered bar numbers and the time the bucket starts. Zoom in to inspect its individual bars. A missing value is announced explicitly. A visible crosshair follows keyboard navigation when the chart's crosshair is enabled.
+Navigation starts at the rightmost visible bar. Stepping past the viewport edge pans the chart and loads data as usual. When zoomed out into coarse LOD buckets, each step visits one bucket—announcing its bar range and start time—and zooming in lets you inspect individual bars. Missing values are announced explicitly, and the chart's crosshair tracks keyboard focus whenever the crosshair is visible.
 
 ## Custom key bindings
 
-Set `accessibility.keyBindings` in `createChart` or in a later `applyOptions` call. Each array lists alternative shortcuts for one action. Navigation actions keep their standard slider keys and accept extra shortcuts. For zoom, fit and refresh, the array replaces that action's shortcuts. An empty array disables a zoom, fit or refresh shortcut and clears any extra keys for a navigation action. Omitted actions keep their current settings.
+Customize shortcuts with `accessibility.keyBindings` in `createChart()` or `applyOptions()`. Each key maps an action ID to an array of shortcut chords:
+
+- Navigation actions (`previous`, `next`, `pageBackward`, `pageForward`, `first`, `last`) always keep their standard slider keys and treat your array as additional shortcuts (pass `[]` to remove extra shortcuts).
+- `zoomIn`, `zoomOut`, `fitContent`, and `refresh` replace their default shortcuts with your array (pass `[]` to disable the shortcut).
+- Omitted actions keep their existing bindings.
 
 ```ts
 chart.applyOptions({
 	accessibility: {
 		keyBindings: {
-			previous: ['Shift+J'], // Shift+J or the standard arrows
+			previous: ['Shift+J'], // Shift+J in addition to arrow keys
 			next: ['Shift+K'],
 			fitContent: ['Ctrl+Shift+F', 'Cmd+Shift+F'],
-			refresh: ['Option+[KeyR]'], // physical R position, on any layout
-			zoomOut: [], // release the default minus shortcut
+			refresh: ['Option+[KeyR]'], // physical R key on any keyboard layout
+			zoomOut: [], // disable default minus shortcut
 		},
 	},
 });
 ```
 
-- Join modifiers and a key with `+`. Modifiers can appear in any order and must match exactly. Supported names are `Shift`, `Ctrl` (`Control`), `Alt` (`Option`) and `Meta` (`Cmd`, `Command`). Modifier names and ASCII letters are case-insensitive.
-- Use the character produced by the keyboard layout or a named `KeyboardEvent.key` such as `ArrowRight` or `F8`. Use `Space` for the space bar and `Plus` for a literal plus sign. On a layout that produces `+` with Shift, the chord is `Shift+Plus`. The default zoom and fit bindings accept their characters with or without Shift.
-- Use brackets for a physical `KeyboardEvent.code` such as `Shift+[Digit1]` or `Alt+[KeyR]`. This also works when Option produces a different character. The navigator leaves dead keys, text composition and browser-reported AltGr text input to the system. If a keystroke matches both a logical key and a physical key binding, the logical key takes precedence.
-- Tab and Shift+Tab move focus out of the navigator. Assigning Tab, a modifier by itself or the same chord to two actions raises a `RangeError` before the chart applies the configuration. Browser and operating system shortcuts work as chart bindings only when the browser delivers their key events to the navigator.
-- `chart.options().accessibility.keyBindings` lists the effective chords. The focused navigator and its screen reader description use the same bindings. Each chart keeps its own configuration across state restoration.
+### Chord syntax and rules
 
-## Data exposed to assistive technology
+- Combine modifiers and a key with `+` in any order (exact modifier match required). Supported modifiers: `Shift`, `Ctrl` (`Control`), `Alt` (`Option`), and `Meta` (`Cmd`, `Command`). Modifier names and ASCII letters are case-insensitive.
+- Use a character produced by the keyboard layout or a `KeyboardEvent.key` name such as `ArrowRight`, `F8`, `Space`, or `Plus` (for a literal `+`; layouts that require Shift for `+` use `Shift+Plus`). Default zoom and fit bindings work with or without Shift.
+- Wrap a physical `KeyboardEvent.code` in brackets (e.g. `Shift+[Digit1]`, `Alt+[KeyR]`) to match a physical key regardless of layout or Option-key characters. Dead keys, IME composition, and AltGr text input are left to the OS. Logical key bindings take precedence over physical code bindings if both match.
+- `Tab` and `Shift+Tab` are reserved for page focus movement. Binding `Tab`, a bare modifier, or the same chord to two actions throws a `RangeError` before applying changes. OS- or browser-intercepted shortcuts only trigger if the browser delivers the key event to the page.
+- Read active bindings via `chart.options().accessibility.keyBindings`. Key bindings are per chart and survive `restoreState()`.
 
-The chart group has an accessible name and a summary of the timeline count, visible series, displayed times and the first visible price series' range. Its native slider supports both keyboard events and direct value adjustments from assistive technology. The canvas layers are hidden from the accessibility tree.
+## Assistive technology output
 
-The navigator reports OHLC for candles and values for lines, histograms and indicator outputs. At aggregated detail, lines and histograms include their low, high and last value. Mark series contribute dataset counts at their current detail level. Prices are source values formatted with the series tick size and precision. Dates follow the chart's time zone and formatter. Built-in instructions are in English.
+The chart container exposes an accessible name along with a summary of bar count, visible series, displayed date range, and the primary price range. The underlying native slider supports both keyboard navigation and direct assistive-technology adjustments, while the canvas elements themselves are hidden from the accessibility tree.
 
-A polite status region announces the selected reading. Ticks at the same timestamp leave that snapshot in place until you refresh it. The passive range summary can update while focus is elsewhere, at most twice a second: it follows a pan or live ticks without a layout of the page in every frame, and is current when the navigator takes the focus. Host-supplied names and descriptions survive state restoration and can be changed with `applyOptions`.
+- **Readings:** Announces OHLC for candles/bars, values for lines/histograms/indicators (including low, high, and last value at coarse LOD levels), and dataset counts for mark series. Prices follow each series' tick size and precision; dates follow the chart's time zone and formatter. Built-in guidance text is in English.
+- **Live regions:** A polite status region announces the focused reading. Incoming ticks on the focused timestamp keep the current reading stable until you press `Enter` (`refresh`). The passive range summary updates at most twice per second while unfocused so live ticks and pans never cause per-frame layout work, and refreshes immediately on focus. Custom `label` and `description` values survive `restoreState()` and can be updated with `applyOptions()`.

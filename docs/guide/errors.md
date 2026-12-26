@@ -4,76 +4,42 @@
 const unsubscribe = chart.subscribe('error', error => {
 	switch (error.kind) {
 		case 'refused':
-			console.warn(`${error.count} updates of ${error.seriesId} refused`);
+			console.warn(`${error.count} updates on ${error.seriesId} were refused`);
 			break;
 		case 'engine':
 			log(error.message, error.cause);
 			break;
 		case 'worker':
-			showReloadBanner(); // the chart keeps what it shows, and takes no more data
+			showReloadBanner(); // chart stays interactive with cached bars, but stops accepting new data
 			break;
 	}
 });
 ```
 
-The data engine works apart from the calls that hand it data: a call returns at once, and the
-engine applies the data later, in a worker or in slices on the page's thread. What goes wrong there
-does not throw from the call. It comes to `subscribe('error')` as a `ChartError` of one of three
-kinds:
+Data methods (`setData`, `update`, `prepend`, etc.) return immediately and execute asynchronously inside the data engine (in a Web Worker or time-sliced on the main thread). Because failures happen off the call stack, they are delivered to `chart.subscribe('error', ...)` as a `ChartError` with one of three `kind` values:
 
-- **`engine`**: the engine threw while running a command. The command changes nothing the chart
-  relies on, and the next commands run as usual. `message` is what was thrown. When the engine runs
-  on the page's thread, `cause` is the value thrown, with its stack; from a worker only the message
-  arrives.
+## Error kinds
 
-  Work the engine does between commands can throw too: a custom indicator kernel during a
-  recomputation, say. Then that chart's engine runs no more of that work (it would throw again):
-  indicators still computing are left as they are, and nobody waits for them. Commands go on as
-  usual, and the other charts on the same worker do not notice. To compute again, recreate the
-  chart (see "After a worker error" for keeping its state).
+- **`engine`**: The engine threw while executing a command or background job.
+  - When a command throws, the chart's state stays valid and subsequent commands continue normally. `error.message` contains the error message; `error.cause` contains the original thrown value (with stack) when running on the main thread, or is omitted across a worker boundary.
+  - When background work throws (for example, inside a custom indicator kernel during recomputation), background computation pauses for that chart so it does not loop on the same error—pending indicators stay at their last values and `whenIdle()` unblocks. Normal commands keep working and sibling charts on the same worker are unaffected. Recreate the chart to resume background computation (see [Recovering from a worker error](#recovering-from-a-worker-error)).
+- **`worker`**: The engine's worker crashed after startup (emitting an unhandled `error` or `messageerror` event), or the lazy-loaded main-thread fallback bundle failed to fetch even after retrying at 1 s and 5 s. The crashed worker is terminated and every chart sharing that worker receives a `worker` error (see [Several charts on one page](several-charts.md)). `error.cause` holds the browser event or load error.
+- **`refused`**: The engine rejected `error.count` bars or points on `error.seriesId`:
+  - **Bar series:** An `update()` with a non-finite timestamp or a timestamp earlier than the latest bar / between existing bars, or a `setData()` / `prepend()` array whose timestamps are not strictly ascending. Partial data up to the first bad bar is still applied: `setData` drops the out-of-order bar and everything after it, while `prepend` (which inserts from newest to oldest) drops the out-of-order bar and everything before it. Check `error.count` and sort/deduplicate input bars before loading.
+  - **Mark series:** Also fires when a `correct()` (`count`: number of marks) or `removeMarks()` (`count: 1`) waiting on evicted chunks fails checksum validation for three consecutive fetch rounds (see [Evicting marks under a memory limit](heatmap-scatter.md#evicting-marks-under-a-memory-limit)). The waiting edit is dropped so subsequent queued edits can run.
 
-- **`worker`**: the engine's worker failed after it had started: it fired an `error` event (an error
-  it did not handle) or a `messageerror` event (a message from it could not be read). A command may
-  never be answered then, so the worker is stopped. Every chart on that worker gets an error of its
-  own, since charts can share a worker (see [several charts](several-charts.md)). `cause` is the
-  event.
+## Unhandled error reporting
 
-  A chart without a worker loads the engine for the page's thread as a file of its own. If that
-  file does not arrive, also not when asked for again after one and after five seconds, the chart
-  has no engine at all and reports the same kind of error, with what the browser said as `cause`.
+If no `error` listener is registered, `engine` and `worker` errors are forwarded to `reportError()` so they appear in DevTools and error-tracking tools. `refused` errors stay silent unless you subscribe—occasional out-of-order live ticks are normal in real feeds. If your own error listener throws, that exception is also passed to `reportError()` without stopping other listeners.
 
-- **`refused`**: the engine did not apply `count` bars or points of the series `seriesId`: an update
-  whose time falls between two bars, before the first or is not finite, or a history whose times stop
-  increasing. Such a history is applied up to there: `setData` leaves out the first bar whose time is
-  not later than the one before it and every bar after it, and `prepend`, which fills in from the
-  newest bar, the bars up to and including the one out of order. So one repeated time early in a
-  history leaves out nearly all of it: check `count`, and sort and deduplicate the bars first. For a
-  heatmap or scatter, it is also a removal (`count` 1) or correction (`count` its marks) that waited
-  for marks let go under the memory limit which the datafeed returned neither as they were nor as
-  after the change, three rounds of requests running (see [heatmap and scatter](heatmap-scatter.md#marks-let-go-under-the-memory-limit)):
-  the change is dropped, and the changes after it run.
+## Recovering from a worker error
 
-Without a handler, `engine` and `worker` errors are reported as uncaught errors of the page (with
-`reportError`), so they show in the console and in error tracking. `refused` ones are not reported
-anywhere: a live feed that sends a late tick now and then is routine, and only an application that
-asks hears about it. A handler that throws is reported the same way, and the other handlers still
-run.
+After a `worker` error, the chart does not silently spawn a replacement engine because full bar history lived inside the crashed worker and cannot be reconstructed from the main thread's viewport cache. Instead, the chart:
 
-## After a worker error
+- keeps rendering its cached viewport bars so the user can still pan and zoom what is already loaded;
+- ignores further data calls (`setData`, `update`, etc.) and rejects `registerIndicators()`;
+- resolves `whenIdle()` and `whenApplied()`, aborts in-flight datafeed requests, and runs queued view calls (like `fitContent()`) against the cached bars.
 
-The chart does not start another engine. The bars lived in the worker and are gone with it, and the
-chart cannot fetch them back from its own calls. So the chart:
+To recover, call `const state = chart.saveState()`, destroy the failed chart, create a new chart, call `newChart.restoreState(state)`, and reload series data.
 
-- keeps drawing the rows it holds, and goes on panning and zooming over them;
-- takes no more data: `setData`, `update` and the other data calls do nothing, and
-  `registerIndicators` rejects;
-- keeps nobody waiting: `whenIdle()` and `whenApplied()` resolve, datafeed requests are aborted,
-  and calls held back for data (`fitContent()` after `setData`, for example) run on what the chart
-  holds.
-
-To go on, destroy the chart and create a new one with its data. `saveState()` before destroying it
-and `restoreState()` on the new chart keep its options, series, indicators, drawings and view.
-
-A worker that fails while it starts is not an error: the chart falls back to the page's thread, as
-it does when the page blocks workers, and no data is lost. It loads the engine for that thread then,
-and what you hand it in the meantime waits.
+Note that a worker failing _during initial startup_ (for example due to CSP restrictions) is not reported as an error: the chart transparently falls back to the lazy-loaded main-thread engine without losing queued data.

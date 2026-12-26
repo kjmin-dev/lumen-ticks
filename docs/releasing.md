@@ -1,129 +1,120 @@
 # Releasing
 
-How the packages get to npm. The pipeline is built for three things:
+How Lumen Ticks packages are versioned and published to npm. The pipeline is designed for:
 
-- one maintainer
-- a protected `main`
-- no long-lived npm token anywhere
+- a single maintainer
+- a protected `main` branch
+- no long-lived npm tokens
 
-## What is published
+## Published packages
 
 | Package               | Contents                     |
 | --------------------- | ---------------------------- |
-| `@lumen-ticks/core`   | The chart                    |
+| `@lumen-ticks/core`   | Chart engine and renderer    |
 | `@lumen-ticks/engine` | Data engine and worker entry |
 | `@lumen-ticks/react`  | React binding                |
 | `@lumen-ticks/vue`    | Vue binding                  |
 | `@lumen-ticks/svelte` | Svelte binding               |
 | `@lumen-ticks/solid`  | Solid binding                |
 
-**Versioning:** all six packages are released together under one version: a Changesets `fixed` group.
+- **Versioning:** All six packages share a single version via a Changesets `fixed` group.
+- **Private packages:** The examples, docs site, and benchmark harness are not published.
+- **Included files:** `dist/` (JavaScript, type declarations, source maps), `src/` (so source and declaration maps resolve), `README.md`, `LICENSE` (MIT), and `CHANGELOG.md`.
 
-**Not published:** the example and the benchmark harness are private.
-
-**Package contents:**
-
-- `dist/` (JavaScript, declarations, source maps) and `src/`, so that source maps and declaration maps resolve.
-- `README.md`, `LICENSE` (MIT) and the changelog.
-
-## Flow
+## Release flow
 
 ```text
-feature PR + changeset ──► main ──► (changesets pile up)
+feature PR + changeset ──► main ──► (changesets accumulate)
                                          │
-             pnpm version-packages ◄─────┘   on a branch, by the maintainer
+             pnpm version-packages ◄─────┘   run on a branch by the maintainer
                      │
              "version packages" PR ──► main ──► Release workflow
-                                                  plan: which versions are not on npm?
+                                                  plan: check which versions are missing on npm
                                                   publish: approve ► build, test, check,
                                                            npm publish (OIDC, provenance),
                                                            tag vX.Y.Z, GitHub release
 ```
 
-1. **Add a changeset.** Every pull request that changes a package adds one with `pnpm changeset`: a bump level and a line for the changelog.
-2. **Version the packages.** To release, run `pnpm version-packages` on a branch. It consumes the changesets, bumps every package to the next version, writes the changelogs and formats them. Open a pull request with the result.
-   - Like every pull request, it needs a passing `verify` check before it can merge.
-3. **Merge the version PR.** The **Release** workflow (`.github/workflows/release.yml`) runs on every push to `main`. Its first job, `plan`, runs `node scripts/release.ts plan`, which asks the registry which package versions are missing. A version is released only when all of these hold:
-   - npm does not have it,
-   - it is not `0.0.0` (never versioned),
-   - no changesets are still pending (otherwise the version on `main` is not final).
-4. **Approve and publish.** When a release is due, the `publish` job waits for approval in the `npm` environment. After approval it runs, in order:
-   - build, tests and `pnpm release:check`
-   - `npm publish` of each package, dependencies first: engine, core, then the rest
-   - a `vX.Y.Z` tag
-   - a GitHub release with the changelog sections of that version
+1. **Add a changeset.** Every PR that modifies a published package adds a changeset with `pnpm changeset` (bump level and changelog summary).
+2. **Bump versions.** When ready to release, run `pnpm version-packages` on a new branch. It consumes pending changesets, bumps all packages together, updates changelogs, and formats the files. Open a PR with the changes (it must pass the `verify` check like any other PR).
+3. **Merge the version PR.** Pushing to `main` triggers `.github/workflows/release.yml`. Its `plan` job runs `node scripts/release.ts plan` and checks the npm registry. A release runs only when all three conditions are met:
+   - the version is not yet on npm,
+   - the version is not `0.0.0`,
+   - no pending changesets remain on `main`.
+4. **Approve and publish.** When a release is due, the `publish` job waits for manual approval in the `npm` GitHub environment. Once approved, it runs:
+   - build, tests, and `pnpm release:check`
+   - `npm publish` in dependency order (`engine`, `core`, then the framework bindings)
+   - a `vX.Y.Z` git tag
+   - a GitHub release using that version's changelog entries
 
-**Publishing a missing version again:** run the workflow by hand (`workflow_dispatch`) after fixing what failed. Versions that are already on npm are skipped, so a partial publish can be finished this way.
+**Retrying a partial publish:** Fix the issue and trigger the Release workflow manually (`workflow_dispatch`). Packages already published at that version are skipped.
 
 ## Why not `changesets/action`
 
-The usual setup lets `changesets/action` open the "version packages" pull request. It is not used here, for two reasons:
+Standard Changesets setups use `changesets/action` to open version PRs automatically. We run `pnpm version-packages` locally instead for two reasons:
 
-- **A pull request opened with the workflow's `GITHUB_TOKEN` does not trigger other workflows.** Its required `verify` check would never run, and the protected `main` could not take it. Working around that needs a GitHub App or a personal token.
-- **It needs a repository setting turned on.** Actions would have to be allowed to create pull requests, a setting that stays off.
+- **PRs opened with `GITHUB_TOKEN` do not trigger CI workflows.** The required `verify` check would never run, blocking merges into protected `main` unless you add a GitHub App or personal token.
+- **Fewer repository permissions.** Actions does not need permission to create pull requests.
 
-Running `pnpm version-packages` by hand costs one command. Publishing still runs in CI, which is where the credentials and provenance matter.
+Running one command locally is simple, while actual publishing still happens in CI with OIDC provenance.
 
 ## Security
 
-- **No npm token.** The publish job authenticates with npm [trusted publishing](https://docs.npmjs.com/trusted-publishers). GitHub issues a short-lived OIDC token for this repository, this workflow file and the `npm` environment, and npm accepts it only from that combination. Nothing can leak or expire, and npm attaches a provenance statement to every version.
-- **Approval.** The `npm` environment accepts deployments only from protected branches, which means `main`, and requires a reviewer's approval for every release.
-- **Least privilege.**
-  - The `plan` job only reads.
-  - The `publish` job gets `contents: write` (tag and release) and `id-token: write` (OIDC), nothing else.
-  - The CI workflow's token is read-only.
-- **Publishing is off until npm is set up.** The repository variable `NPM_PUBLISH` must be `true` for the `publish` job to run. Until then, `plan` notes in the run summary which version is ready.
-- **What reaches npm is checked on every pull request.** `pnpm release:check` packs every package as it would be published and fails on any of these:
-  - a missing or differing license copy, or a missing README
-  - files other than `dist/`, `src/` and the docs
-  - export targets that do not exist
-  - a package Node cannot import by its name, which webpack and Rspack could not resolve either
-  - source maps whose sources are not in the package
-  - `workspace:` ranges left in the manifest
-  - differing versions across the packages
+- **No npm tokens.** Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers). GitHub issues a short-lived OIDC token bound to this repository, `release.yml`, and the `npm` environment, and npm attaches a provenance attestation to every published version.
+- **Manual approval.** The `npm` environment only deploys from protected branches (`main`) and requires reviewer approval.
+- **Least privilege.** `plan` is read-only; `publish` only gets `contents: write` (for tags and releases) and `id-token: write` (for OIDC); the CI workflow token is read-only.
+- **Opt-in toggle.** Publishing stays disabled until the repository variable `NPM_PUBLISH` is set to `true`. Until then, `plan` prints the ready version in the job summary.
+- **Pre-publish verification on every PR.** `pnpm release:check` packs every package as npm will receive it and fails if:
+  - `LICENSE` or `README.md` is missing or out of sync
+  - unexpected files outside `dist/`, `src/`, and docs are included
+  - any export target is missing
+  - Node cannot import the package by name (which also catches webpack/Rspack resolution issues)
+  - source maps point to files missing from the package
+  - `workspace:` protocol ranges remain in `package.json`
+  - package versions do not match across the six packages
 
 ## One-time setup
 
 ### On npm
 
-1. **Create the scope.** Create the npm organization `lumen-ticks` (free for public packages); it owns the `@lumen-ticks` scope. Enable two-factor authentication for the account.
-2. **First publish, from a local session.** Trusted publishing is configured per package, on a package that exists:
+1. **Create the organization.** Create the `lumen-ticks` npm organization (free for public packages) to own the `@lumen-ticks` scope, and enable two-factor authentication.
+2. **Publish the first version locally.** Trusted publishers can only be configured on existing packages:
 
    ```sh
-   pnpm version-packages              # in a PR: bump 0.0.0 to the first version, merge it
+   pnpm version-packages              # in a PR: bump 0.0.0 to the first version and merge
    git switch main && git pull
    npm login                          # with two-factor authentication
    pnpm build && pnpm release:check
-   pnpm release:publish               # publishes every package npm does not have
+   pnpm release:publish               # publishes every package not yet on npm
    git tag v0.1.0 && git push origin v0.1.0
    ```
 
-   A local publish has no provenance; only this first version lacks it.
+   Only this initial local publish lacks provenance.
 
-3. **Add the trusted publisher.** For each of the six packages: package settings → _Publishing access_ → _Trusted publisher_ → GitHub Actions, with:
-   - organization or user: `kjmin-dev`
-   - repository: `lumen-ticks`
-   - workflow file: `release.yml`
-   - environment: `npm`
+3. **Configure trusted publishing.** For each of the six packages, go to _Publishing access_ → _Trusted publisher_ → GitHub Actions and set:
+   - Organization or user: `kjmin-dev`
+   - Repository: `lumen-ticks`
+   - Workflow file: `release.yml`
+   - Environment: `npm`
 
-   npm 11.15 or later can do the same from the command line with `npm trust`.
+   With npm 11.15+, you can configure this from the CLI using `npm trust`.
 
-4. **Disallow token publishing.** In the same settings, set publishing access to _Require two-factor authentication and disallow tokens_. Trusted publishing keeps working, and a stolen token cannot publish.
+4. **Disable token publishing.** In the same settings, select _Require two-factor authentication and disallow tokens_. Trusted publishing continues to work, while stolen tokens cannot publish.
 
 ### On GitHub
 
-- **The `npm` environment already exists:** deployments only from protected branches, approval by `kjmin-dev`.
-- **Turn publishing on:** set the repository variable `NPM_PUBLISH` to `true` (Settings → Secrets and variables → Actions → Variables) once the trusted publishers are in place.
+- Ensure the `npm` environment allows deployments only from protected branches with approval required by `kjmin-dev`.
+- Set the repository variable `NPM_PUBLISH` to `true` (Settings → Secrets and variables → Actions → Variables) once all trusted publishers are configured.
 
 ## Commands
 
-| Command                             | What it does                                                          |
-| ----------------------------------- | --------------------------------------------------------------------- |
-| `pnpm changeset`                    | Adds a changeset to the current branch                                |
-| `pnpm version-packages`             | Turns pending changesets into versions and changelogs                 |
-| `pnpm release:check`                | Packs every package and checks what npm would receive (after a build) |
-| `pnpm release:plan`                 | Shows which versions npm does not have and whether a release is due   |
-| `pnpm release:publish`              | Publishes those versions; add `-- --dry-run` to try it                |
-| `node scripts/release.ts notes <v>` | Release notes for version `v`, from the changelogs                    |
+| Command                             | Purpose                                                             |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| `pnpm changeset`                    | Add a changeset to the current branch                               |
+| `pnpm version-packages`             | Consume pending changesets, bump versions, and update changelogs    |
+| `pnpm release:check`                | Pack all packages and verify their published contents (after build) |
+| `pnpm release:plan`                 | Check which versions are missing on npm and whether a release runs  |
+| `pnpm release:publish`              | Publish missing versions (pass `-- --dry-run` to preview)           |
+| `node scripts/release.ts notes <v>` | Extract release notes for version `v` from the changelogs           |
 
-**Prereleases:** a version with a prerelease part, such as `0.2.0-beta.1` from `changeset pre enter beta`, is published under the `next` dist-tag instead of `latest`, and its GitHub release is marked as a prerelease.
+**Prereleases:** Versions with a prerelease tag (such as `0.2.0-beta.1` from `changeset pre enter beta`) publish under the `next` dist-tag instead of `latest` and are marked as prereleases on GitHub.

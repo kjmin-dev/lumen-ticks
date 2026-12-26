@@ -1,11 +1,10 @@
 # Save and restore
 
 ```ts
-// Everything that was configured, as plain JSON with a version: options, series, indicators,
-// drawings and the view. No bars.
+// Export chart configuration as versioned JSON: options, series, indicators, drawings, and view (no raw bars).
 localStorage.setItem('layout', JSON.stringify(chart.saveState()));
 
-// Later, in a new chart: restore, then hand each series its bars.
+// Later, restore into a new chart and load bar data for each series.
 const chart = createChart(container);
 chart.restoreState(JSON.parse(localStorage.getItem('layout')!));
 for (const series of chart.series()) {
@@ -48,63 +47,36 @@ for (const series of chart.series()) {
 }
 ```
 
-(Shortened: a saved state lists every option of a series, an output and a drawing.)
+_(Truncated for clarity—saved state includes every option on each series, output, and drawing.)_
 
-Series and indicators are found again by `id`: pass one when adding them
-(`chart.addSeries('candlestick', { id: 'AAPL' })`, `series.addIndicator('rsi', { id: 'rsi-14' })`)
-or take the one the chart gives (`series-1`, `indicator-1`, ... in the order they are added).
-`chart.series()` and `chart.indicators()` list them.
+Series and indicators are matched by `id`. Pass explicit IDs when creating them (`chart.addSeries('candlestick', { id: 'AAPL' })`, `series.addIndicator('rsi', { id: 'rsi-14' })`), or rely on the auto-assigned IDs (`series-1`, `indicator-1`, ...). List active items with `chart.series()` and `chart.indicators()`.
 
-`restoreState` makes the chart what the state says:
+## How `restoreState` reconciles changes
 
-- **Options** replace those applied before. The state holds the options that were applied, not the
-  defaults under them, so a theme stays a theme.
-- **Series** the chart already has (same `id` and type) keep their bars and take the state's
-  options, so restoring into a chart that is already loaded fetches nothing. A series the chart
-  lacks is added without bars, and one the state lacks is removed.
-- **Indicators** are found by `id`. One the chart already has is kept, with its values, and takes
-  the state's options when its definition and source are the same and everything it reads is kept
-  too and was added to the chart before it (the engine computes indicators in the order they were
-  added). The others are removed, and those the chart lacks are added and computed from the bars;
-  they come after the kept ones in `chart.indicators()`.
-- **Drawings** are found by `id`. A drawing whose state says what it is already is left alone: no
-  event, nothing looked up or drawn again. One whose points, options or `zIndex` differ takes them
-  in place, with one `changed` event; one the state lacks is removed (`removed`), and one the chart
-  lacks is added (`created`). A state with another `type` or `priceScaleId` under an id that is
-  taken replaces that drawing (`removed`, then `created`). A drawing that stays keeps the object
-  `drawings.get(id)` returns, and stays selected if it was. Code that saves on these events should
-  not do so during a restore.
-- **The view** is saved as the times at the edges of the pane, not bar indexes, so it comes back to
-  the same times with more history loaded or at another resolution. With no bars yet it waits for
-  them, and with a single one for the second, which tells how far apart they are; a view set afterwards (`fitContent`, ...) wins. Price scales that do not autoscale get their
-  range back.
+`restoreState` diffs the saved state against the live chart and applies the result in a single frame:
 
-What cannot be saved stays as it is on the chart that restores: the size (`width`, `height`,
-`autoSize`), `worker`, `memoryLimit`, `interaction` and the formatter functions of `localization`; the datafeed,
-custom renderer and primitives of a series it keeps. A series added by the restore has none of
-those: set them as for any new series (`series.setData(bars, { datafeed })`, `setRenderer`).
-Custom indicators are saved by name, so register their module (`chart.registerIndicators(url)`)
-before restoring; a state that names an indicator the chart does not know is refused.
+- **Options:** Replaces previously applied options. Only explicitly applied overrides are saved (not underlying theme defaults), so a saved theme remains a theme.
+- **Series:** Existing series with the same `id` and `type` keep their loaded bars and update their options in place—restoring into a populated chart requires no refetching. Missing series are added empty, and extra series are removed.
+- **Indicators:** Existing indicators matched by `id` keep their computed values and update their options if their definition, source, and upstream dependencies remain intact and in dependency order. Other indicators are removed, and missing ones are added and computed from the bars (appended after kept indicators in `chart.indicators()`).
+- **Drawings:** Matched by `id`. Unchanged drawings are skipped without emitting events or redrawing. Drawings with updated points, options, or `zIndex` update in place with a single `changed` event; missing ones are added (`created`), and extra ones are removed (`removed`). Changing a drawing's `type` or `priceScaleId` under an existing ID replaces it (`removed` then `created`). Kept drawings retain their object reference and selection state. Avoid triggering auto-save handlers during a restore.
+- **View:** Saved as UTC edge timestamps rather than bar indexes, so the view lands on the same dates even if more history is loaded or the timeframe changes. If no bars (or only one bar) are loaded yet, the view applies once at least two bars arrive unless another view call (`fitContent()`, etc.) overrides it first. Manual price-scale ranges are restored as well.
 
-A state comes from storage or the network, so all of it is checked before anything changes: another
-`version` (exported as `CHART_STATE_VERSION`), a value of the wrong kind, a duplicate id or an
-indicator that reads a series that would not be there throws an error that names the place
-(`series[0].options.visible must be a boolean`), and the chart stays as it was. Keys the library
-does not know are ignored. A state the chart saved itself passes: drawings are checked when they are
-added or changed, and an option of a series that a restore would refuse (a `lineWidth` of `NaN`) is
-saved with its default.
+## What is excluded from saved state
 
-Both calls take the sections to work on (`options`, `series`, `indicators`, `drawings`, `view`), and
-a state need not have all of them; what is left out is not touched:
+Runtime and host-environment settings stay untouched on the target chart: container dimensions (`width`, `height`, `autoSize`), `worker`, `memoryLimit`, `interaction`, `localization` formatter functions, and any `datafeed`, custom renderers, or primitives attached to kept series. Newly added series start without datafeeds, custom renderers, or primitives—attach them after restoring.
+
+Custom indicators serialize by name, so call `await chart.registerIndicators(url)` before `restoreState()`; restoring a state that references an unregistered indicator throws an error.
+
+## Validation and partial save/restore
+
+Because state often comes from `localStorage` or a network API, `restoreState` validates the entire payload before mutating anything. A mismatched `version` (exported as `CHART_STATE_VERSION`), wrong field type, duplicate ID, or dangling indicator reference throws an error pointing to the exact field (e.g. `series[0].options.visible must be a boolean`) and leaves the chart unchanged. Unknown fields are ignored. Any state produced by `saveState()` is guaranteed to validate cleanly (invalid runtime option values like `lineWidth: NaN` fall back to defaults during save).
+
+Pass `parts` to save or restore only specific sections (`options`, `series`, `indicators`, `drawings`, `view`). Omitted sections are left untouched:
 
 ```ts
 const drawings = chart.saveState({ parts: ['drawings'] });
-otherChart.restoreState(drawings); // only the drawings change
-chart.restoreState(layout, { parts: ['options', 'series', 'indicators', 'drawings'] }); // keep the view
+otherChart.restoreState(drawings); // updates drawings only
+chart.restoreState(layout, { parts: ['options', 'series', 'indicators', 'drawings'] }); // keeps current view
 ```
 
-A restore is applied in one frame however much it holds. With 1,000 drawings and 5 indicators on 1M
-candles, `saveState` takes 0.07 ms and `restoreState` into an empty chart about 3 ms of JavaScript,
-its frame included (see [docs/benchmarks/stage-4-save-restore.md](../benchmarks/stage-4-save-restore.md)).
-Restoring the state a chart is already in checks it and changes nothing
-([docs/benchmarks/stage-4-follow-ups.md](../benchmarks/stage-4-follow-ups.md)).
+With 1,000 drawings and 5 indicators on 1M candles, `saveState()` takes ~0.07 ms and `restoreState()` into an empty chart takes ~3 ms including the rendered frame ([stage-4-save-restore.md](../benchmarks/stage-4-save-restore.md)). Restoring an identical state validates and changes nothing ([stage-4-follow-ups.md](../benchmarks/stage-4-follow-ups.md)).

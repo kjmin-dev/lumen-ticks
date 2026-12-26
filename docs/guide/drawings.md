@@ -3,10 +3,10 @@
 ```ts
 const drawings = chart.drawings();
 
-// Let the user draw: clicks (or press, drag and release) place the points.
+// Interactive placement: click (or press, drag, and release) to place points.
 drawings.startTool('trendLine', { color: '#f5b83d', lineWidth: 2 });
 
-// Or add them in code. Points are times (UTC ms) and prices.
+// Programmatic creation using UTC ms timestamps and prices.
 const zone = drawings.add({
 	type: 'rectangle',
 	points: [
@@ -21,57 +21,41 @@ zone.bringToFront();
 drawings.subscribe('changed', drawing => save(drawing.toJSON()));
 drawings.subscribe('selected', drawing => showToolbar(drawing));
 
-// Plain JSON, with a version; `add` takes it back, in this chart or another.
+// Export as versioned JSON and recreate in the same chart or another.
 const saved = JSON.stringify(drawings.toJSON());
 for (const state of JSON.parse(saved)) {
 	otherChart.drawings().add(state);
 }
 ```
 
-A drawing is on a price scale, the default one unless `add` names another (`priceScaleId`), and
-stays at its prices in any mode: straight on screen between its points on a logarithmic scale, and
-mapped with the scale's base on a percentage or indexed one, as the crosshair reads prices there.
+## Available tools and options
 
-Tools: `trendLine`, `ray`, `extendedLine`, `horizontalLine`, `verticalLine`, `rectangle`,
-`parallelChannel` (three points: the third sets the width), `fibRetracement` (`levels` option),
-`text` and `priceRange` (change, percentage and bars). Every drawing takes `color`, `lineWidth`,
-`lineStyle`, `fillColor`, `text`, `textColor`, `fontSize`, `visible`, `locked` and `autoscale`, and
-has a `zIndex`. `add`, `applyOptions` and `startTool` throw for a value of the wrong kind (a `lineWidth`
-that is not a finite number, an unknown `lineStyle`) and change nothing, so what is on a chart can
-always be saved and [restored](save-restore.md). Options a drawing does not have are ignored.
+Each drawing attaches to a price scale (the default scale unless `priceScaleId` is set) and follows its coordinate mode: lines stay straight on screen in logarithmic mode and map through the scale's baseline in percentage and indexed modes.
 
-With the pointer: hovering a drawing shows its handles, pressing selects it, dragging moves it by
-whole bars, and dragging a handle moves that point. What is dragged stays under the pointer while new
-bars scroll the chart or its price range changes. A rectangle and a price range have eight
-handles: the four corners and the middle of each edge (where the side is at least 20 pixels long).
-A corner moves in time and price and the middle of an edge along one of them, and what is opposite
-stays where it is. They are still two points, in `points()` and in the saved state: the handles are
-derived from them, and a box dragged past its opposite side turns inside out. The other tools have
-one handle per point; the third point of a parallel channel is the handle of its second line. A
-locked drawing can be selected but not moved;
-pressing it pans. Escape cancels a drawing being created or dragged, or clears the selection;
-Delete and Backspace remove the selected drawing (the chart takes keys once clicked). With the
-crosshair in `magnet` mode, points snap to the nearest open, high, low or close of their bar among
-the series on the drawing's scale (closes only in `nearest` mode). Touch reaches
-lines from further away than a mouse. Events: `created` (also for `add`), `changed` (API changes,
-and once at the end of a drag), `removed`, `selected`, `selection`,
-`hovered` and `doubleClicked`.
+Built-in tools: `trendLine`, `ray`, `extendedLine`, `horizontalLine`, `verticalLine`, `rectangle`, `parallelChannel` (three points—the third sets the channel width), `fibRetracement` (supports a `levels` option), `text`, and `priceRange` (displays price delta, percentage, and bar count).
 
-## Selecting several
+Every drawing supports `color`, `lineWidth`, `lineStyle`, `fillColor`, `text`, `textColor`, `fontSize`, `visible`, `locked`, `autoscale`, and `zIndex`. Passing an invalid value (such as a non-finite `lineWidth` or unknown `lineStyle`) to `add`, `applyOptions`, or `startTool` throws an error and leaves the chart unchanged so drawings can always be safely saved and [restored](save-restore.md). Unknown options are ignored.
 
-A click with Shift held adds a drawing to those selected, or takes it out. Dragging the body of one of
-them moves them all by the same bars and pixels, Delete removes them, Ctrl+C copies them, and each is
-one step to undo. Dragging a handle moves that point alone. Locked drawings among them stay where they
-are. A click without Shift selects one drawing again.
+## Pointer, touch, and keyboard interaction
+
+- **Hover & drag:** Hovering over a drawing reveals its handles. Clicking selects it; dragging its body shifts it by whole bars, and dragging a handle moves that anchor point. Dragged drawings stay pinned under the pointer even if live ticks scroll the chart or shift the price range.
+- **Handles:** `rectangle` and `priceRange` expose 8 handles—4 corners (move both time and price) plus 4 edge midpoints (move one axis, shown when the side is at least 20 px long). They are still stored as two points in `points()` and JSON; dragging past the opposite edge flips the box. Other tools show one handle per point (the third point of `parallelChannel` controls the parallel line).
+- **Locked drawings:** Can be selected but not moved; dragging them pans the chart instead.
+- **Keyboard:** Press `Escape` to cancel placement, cancel a drag, or clear selection. Press `Delete` or `Backspace` to remove selected drawings (once the chart has been clicked).
+- **Snapping & touch:** In `magnet` crosshair mode, drawing points snap to the nearest OHLC value on the drawing's price scale (`nearest` mode snaps to closes only). Touch input uses a wider hit-test tolerance than a mouse.
+- **Events:** Subscribe to `created` (fires for both tools and `add()`), `changed` (fires on API edits and once when a drag finishes), `removed`, `selected`, `selection`, `hovered`, and `doubleClicked`.
+
+## Multi-select
+
+Hold `Shift` and click to add or remove drawings from the selection. Dragging the body of any selected drawing moves them all together by the same bars and pixels; `Delete` removes all of them; `Ctrl+C` / `Cmd+C` copies them; and each action counts as a single undo step. Dragging a handle still moves only that single point, and locked drawings stay put. Clicking without `Shift` returns to a single selection.
 
 ```ts
-drawings.select([zone, 'line-1']); // instead of what was selected
-drawings.selection(); // all of them, in the order they were selected
+drawings.select([zone, 'line-1']); // replaces the current selection
+drawings.selection(); // all selected drawings in selection order
 drawings.subscribe('selection', list => showToolbar(list));
 ```
 
-`selected()` and the `selected` event are about one drawing as before: of several, the one selected
-last.
+`selected()` and the `selected` event still return a single drawing—the most recently selected one when multiple are active.
 
 ## Undo and redo
 
@@ -85,7 +69,7 @@ for (const event of ['created', 'changed', 'removed'] as const) {
 	});
 }
 
-// Several changes in one step, and changes that are not the user's to undo.
+// Group multiple edits into one undo step, or skip undo history for system updates.
 drawings.batch(() => {
 	zone.applyOptions({ color: '#ef5350' });
 	zone.bringToFront();
@@ -93,26 +77,16 @@ drawings.batch(() => {
 drawings.batch(() => saved.forEach(state => drawings.add(state)), { undoable: false });
 ```
 
-Adding, removing, clearing, moving, styling and ordering drawings can be undone, whether done with
-the pointer, the keyboard or the API: `undo()` and `redo()`, or Ctrl+Z (Cmd+Z) and Shift+Ctrl+Z or
-Ctrl+Y while the chart has the focus. A drag is one step from press to release, and so are `clear`
-and a `batch`. What handlers of `created`, `changed` and `removed` do to drawings belongs to the
-step of the event. During a drag or while a drawing is being placed, `undo` drops that instead.
+Creating, removing, clearing, moving, restyling, and reordering drawings are all undoable—whether triggered by pointer, keyboard, or API. Use `undo()` / `redo()` or `Ctrl+Z` (`Cmd+Z`) and `Shift+Ctrl+Z` / `Ctrl+Y` while the chart has focus.
 
-- An undo sends the events of the changes it makes (`removed` for a drawing whose adding is undone). A
-  drawing that comes back is the same object, in its old place among the others.
-  What handlers do to drawings during an undo or redo is not recorded, so a handler of `created` that
-  adds a second drawing adds another on a redo.
-- Changes in a `batch` with `undoable: false` stay when an earlier step is undone. Use it for drawings
-  loaded one by one and for those that follow the market, or they fill the history.
-- The last 100 steps are kept, without the selection. They are no part of a saved state, and restoring
-  drawings with `chart.restoreState` starts over.
+- A complete drag, a `clear()`, or a `batch()` counts as one undo step. Edits made inside `created`, `changed`, or `removed` handlers are folded into that same step. Calling `undo()` during an active drag or placement cancels the in-progress action instead.
+- Undoing or redoing emits the corresponding events (`removed`, `created`, `changed`), and a restored drawing keeps the same object instance and z-order. Side effects inside event handlers during undo/redo are not recorded as new history steps.
+- Use `batch(fn, { undoable: false })` when loading saved drawings or updating programmatic drawings so they do not clutter the user's undo stack.
+- Up to 100 steps are kept (excluding selection changes). Undo history is not saved in `saveState()`, and `restoreState()` resets the stack.
 
-## Editing text in place
+## Inline text editing
 
-The library has no text editor, but tells when to open one and where. `doubleClicked` comes for a double
-click on a drawing, locked or not, but not for the clicks that place a new one. `drawing.textBox()` is where
-its text is, in CSS pixels from the top left corner of the chart, or where it would be if it has none:
+Lumen Ticks does not bundle a text editor, but it tells you when and where to mount one. `doubleClicked` fires when a user double-clicks an existing drawing (including locked ones, though not during initial placement). `drawing.textBox()` returns the label's bounding box in CSS pixels relative to the chart's top-left corner—or where the label would appear if `text` is currently empty:
 
 ```ts
 drawings.subscribe('doubleClicked', drawing => {
@@ -130,7 +104,7 @@ drawings.subscribe('doubleClicked', drawing => {
 		font: `${fontSize}px/1.25 sans-serif`,
 		color: textColor,
 	});
-	container.append(input); // the chart's container, with `position: relative`
+	container.append(input); // chart container should have `position: relative`
 	input.focus();
 	input.onblur = () => {
 		if (input.value !== text) drawing.applyOptions({ text: input.value });
@@ -139,61 +113,32 @@ drawings.subscribe('doubleClicked', drawing => {
 });
 ```
 
-- The box is as of the last frame, without padding around the text, and lines are 1.25 times the
-  `fontSize` high. `align` is the side that stays when the text gets longer: the right one for a
-  horizontal line.
-- It is null while the drawing is out of view, and for rectangles, channels and Fibonacci retracements,
-  which do not show a text.
-- When the chart is panned or zoomed the text moves: read the box again, or close the input.
+- Coordinates reflect the most recent rendered frame without extra padding, using a line height of `1.25 * fontSize`. `box.align` indicates which edge stays fixed as text grows (for example, the right edge on a horizontal line).
+- `textBox()` returns `null` when the drawing is off-screen, or for tools that do not display text (`rectangle`, `parallelChannel`, `fibRetracement`).
+- Because panning or zooming moves the label, re-read `textBox()` or close the editor when the view changes.
 
-## Copies
+## Duplicating and copy/paste
 
-`drawings.duplicate(drawing)` adds a copy, with an id of its own and everything else as in the
-original, on top of the others and about 20 pixels beside it (whole bars across), towards the middle
-of the pane. Ctrl+C (Cmd+C) copies the selected drawings and Ctrl+V pastes them, further away each time, also
-into another chart of the page. They do not touch the clipboard of the system, and without a selected
-drawing or something to paste the browser gets the key.
+`drawings.duplicate(drawing)` creates a copy with a new ID, places it on top, and offsets it by ~20 pixels (snapped to whole bars) toward the center of the pane.
+
+`Ctrl+C` (`Cmd+C`) copies selected drawings and `Ctrl+V` (`Cmd+V`) pastes them—offsetting each paste slightly further—even across different charts on the same page. Copy/paste uses an internal buffer rather than the system clipboard; if nothing is selected or copied, the browser handles the shortcut normally.
 
 ## Drawings and autoscale
 
-By default the price scale fits the series and a drawing above or below them is out of view. With
-`autoscale: true` the autoscale of its price scale keeps the drawing in view while the time span of
-its points overlaps the pane:
+By default, price scales only fit series data, so drawings above or below the candles can sit off-screen. Set `autoscale: true` on a drawing to include it in its price scale's autoscale range whenever its time span overlaps the viewport:
 
 ```ts
 drawings.add({ type: 'horizontalLine', points: [{ time: t1, price: 250 }], options: { autoscale: true } });
 zone.applyOptions({ autoscale: true });
 ```
 
-- It gives the prices of its points, with every Fibonacci level and both lines of a channel. A
-  horizontal line counts at any time, a vertical line has no price, and a ray or an extended line
-  counts where its two points are, not where it runs to.
-- The range is the series' range and the drawings' together, and the scale's `scaleMargins` go
-  around both. A scale with `autoScale` off keeps its range, and a scale without a visible series
-  takes nothing from drawings.
-- A drawing being dragged keeps what it gave before, so the scale does not move under the pointer;
-  the scale fits again when it is released.
-- It costs the frames that compute price ranges (a pan, a zoom, new data) one pass over the
-  drawings that opted in, which looks at the time span first: about 2 µs for 1,000 of them (see
-  [docs/benchmarks/stage-4-follow-ups.md](../benchmarks/stage-4-follow-ups.md)). Hovering computes
-  no range.
+- Drawings contribute all of their anchor prices, including every Fibonacci level and both lines of a parallel channel. Horizontal lines apply across all times, vertical lines have no price, and rays or extended lines contribute only their two anchor points.
+- The combined range of visible series and opted-in drawings is padded by `scaleMargins`. Manual scales (`autoScale: false`) and scales with no visible series ignore drawing autoscale.
+- While a drawing is being dragged, its previous autoscale contribution stays frozen so the price axis does not jump under your cursor; the scale refits on release.
+- Opt-in autoscale checks only drawings with `autoscale: true` on range-computing frames (pan, zoom, or new data), adding ~2 µs for 1,000 drawings (see [stage-4-follow-ups.md](../benchmarks/stage-4-follow-ups.md)). Hovering triggers no range calculation.
 
-## Points and layers
+## Coordinates, layers, and performance
 
-Points are stored as times, not bar indexes, so a drawing stays where it was through prepends,
-bars removed and a new resolution: a time between two bars sits between them, a time past the last
-bar sits in the future at the spacing of the last bars (and stays there while bars arrive at that
-spacing). The chart holds only the bars around the view, so a point far from it is looked up in
-the data engine; such a drawing appears a frame later. Dragging a drawing moves all of its points,
-those far from the view by the same number of bars at the usual spacing of the bars. On a chart
-zoomed out so far that many bars share a pixel, a point goes to a bar under that pixel whose time the
-chart holds (the first of a bucket, as in the [events](events.md)), so it is on the same bar after a
-zoom or a restore.
+Anchor points are stored as UTC timestamps rather than bar indexes, so drawings stay anchored across prepends, deletions, and resolution changes. Timestamps between bars sit proportionally between them; timestamps past the last bar project into future space using the latest bar interval. If a drawing's anchor sits outside the main thread's cached bar window, the engine looks up its position asynchronously and renders it on the next frame. When zoomed out into aggregated buckets, new points snap to the bucket's first bar so they stay on the same bar when you zoom back in or restore state.
 
-Drawings have a canvas of their own between the series and the crosshair. Hovering redraws only the
-crosshair's layer, and a drawing being dragged moves to that layer, so the others are not redrawn
-while it moves. Hit testing first filters by the time span of each drawing and then scans; with
-1,000 drawings a hover takes about 0.3 ms of JavaScript (see
-[docs/benchmarks/stage-4-drawings.md](../benchmarks/stage-4-drawings.md)). Mobile browsers cap the
-memory of all canvases on a page, so near a budget (`setCanvasBudget(pixels)`, 48M device pixels by
-default) a chart draws its drawings into the series layer instead of a layer of its own.
+Drawings render on their own canvas layer between the series and crosshair layers. Hovering only repaints the crosshair layer, and actively dragged drawings temporarily move to that layer so other drawings do not repaint while dragging. Hit testing filters by time span first, taking ~0.3 ms for 1,000 drawings (see [stage-4-drawings.md](../benchmarks/stage-4-drawings.md)). Near the page canvas memory budget (`setCanvasBudget(pixels)`, 48M device pixels by default), drawings automatically share the series canvas to stay within mobile browser limits.

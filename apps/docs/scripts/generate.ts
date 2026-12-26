@@ -79,43 +79,43 @@ const GUIDES: readonly GuideEntry[] = [
 	{
 		slug: 'themes',
 		description:
-			'Light, dark and automatic themes, grid, crosshair modes, watermarks, series styles and partial redraws.',
+			'Light, dark, and automatic themes, grid lines, crosshair modes, watermarks, series styles, and partial tick redraws.',
 		demo: {
 			name: 'themes',
 			title: 'Themes and display options demo',
 			height: 390,
 			caption:
-				'Hollow candles, dashed grid lines, step average, crosshair modes and watermark, following this site’s color mode.',
+				'Hollow candles, dashed grid lines, a step average, crosshair modes, and a watermark that follow this site’s theme.',
 		},
 	},
 	{
 		slug: 'series-types',
 		description:
-			'Candlestick, bar, line, area, baseline and histogram series, and a volume colored by the direction of its bars.',
+			'Candlestick, bar, line, area, baseline, and histogram series, including volume colored by bar direction.',
 	},
 	{
 		slug: 'price-formats',
-		description: 'Thousands separators, compact volumes, locales and a price formatter of your own.',
+		description: 'Thousands separators, compact volume units, locales, and custom price formatters.',
 	},
 	{
 		slug: 'markers',
-		description: 'Trades and events as markers on the bars, and orders or alerts as lines at a price.',
+		description: 'Plot trade and event markers on bars, plus horizontal price lines for orders or alerts.',
 	},
 	{
 		slug: 'interaction',
-		description: 'Which pointer, wheel and touch gestures the chart takes, and which it leaves to the page.',
+		description: 'Choose which pointer, wheel, and touch gestures the chart handles versus the page.',
 	},
 	{
 		slug: 'screenshots',
-		description: 'The chart with its axes, drawings and labels on one canvas, for a PNG.',
+		description: 'Render the chart, axes, drawings, and labels onto one canvas for PNG export.',
 	},
 	{
 		slug: 'indicators',
 		description:
-			'Built-in indicators computed in the worker, chaining outputs, histograms and independent indicator panes.',
+			'Built-in indicators computed in the worker, output chaining, histograms, and separate indicator panes.',
 		demo: {
 			name: 'indicators',
-			title: 'Indicators and independent panes demo',
+			title: 'Indicators and separate panes demo',
 			height: 450,
 			caption:
 				'Bollinger Bands and EMA on the price pane, RSI (14) with a chained SMA (9) in an oscillator pane, and volume below.',
@@ -123,100 +123,96 @@ const GUIDES: readonly GuideEntry[] = [
 	},
 	{
 		slug: 'custom-indicators',
-		description: 'Author standalone ES module indicator kernels loaded directly into the data engine.',
+		description: 'Write standalone ES module indicator kernels that run inside the data engine.',
 	},
 	{
 		slug: 'price-axes',
-		description: 'Multiple price scales, overlays, logarithmic, percentage and indexed modes, and tick sizes.',
+		description: 'Multiple price scales, overlays, logarithmic, percentage, and indexed modes, and tick sizes.',
 		demo: {
 			name: 'price-axes',
 			title: 'Multiple price scales demo',
 			height: 400,
-			caption:
-				'Primary candles on the right axis, percentage comparison line on the left axis, and a bottom volume overlay.',
+			caption: 'Candles on the right axis, a percentage comparison line on the left axis, and a bottom volume overlay.',
 		},
 	},
 	{
 		slug: 'time-zones',
-		description: 'Wall-clock IANA time zones, trading schedules, extended-hours shading and session breaks.',
+		description: 'IANA wall-clock time zones, trading schedules, extended-hours shading, and session breaks.',
 		demo: {
 			name: 'time-zones',
 			title: 'Time zones and trading sessions demo',
 			height: 400,
 			caption:
-				'US equity intraday sessions with shaded pre/post market and trading-day breaks. Switch time zones at runtime.',
+				'US equity intraday sessions with shaded pre/post market and trading-day breaks. Switch time zones live.',
 		},
 	},
 	{
 		slug: 'drawings',
-		description: 'Built-in drawing tools, pointer interaction, handles, magnet snapping, autoscale and JSON state.',
+		description: 'Built-in drawing tools, handles, magnet snapping, undo/redo, autoscale, and JSON state.',
 		demo: {
 			name: 'drawings',
 			title: 'Interactive drawing tools demo',
 			height: 430,
-			caption:
-				'Pick any tool to draw with magnet snapping, drag handles to adjust existing shapes, or press Delete to remove.',
+			caption: 'Pick a tool to draw with magnet snapping, drag handles to adjust shapes, or press Delete to remove.',
 		},
 	},
 	{
 		slug: 'primitives',
-		description:
-			'Build custom pane primitives and replace built-in series renderers with your own canvas drawing code.',
+		description: 'Add custom pane primitives and replace built-in series renderers with your own canvas drawing code.',
 		demo: {
 			name: 'primitives',
 			title: 'Pane primitives and custom renderer demo',
 			height: 390,
-			caption:
-				'Custom bottom-layer PanePrimitive session bands combined with a custom dot renderer on an SMA indicator output.',
+			caption: 'Bottom-layer PanePrimitive session bands paired with a custom dot renderer on an SMA indicator output.',
 		},
 	},
 	{
 		slug: 'heatmap-scatter',
-		description: 'Order-book heatmaps and trade scatter series with WebGL2, WebGPU and Canvas 2D rendering.',
+		description: 'Order-book heatmaps and trade scatter plots rendered with WebGL2, WebGPU, or Canvas 2D.',
 		demo: {
 			name: 'heatmap-scatter',
 			title: 'Order-book heatmap and trade scatter demo',
 			height: 440,
 			caption:
-				'Price-following order-book heatmap behind candlesticks with trade execution scatters on top. Switch backends or palettes live.',
+				'Price-following order-book heatmap behind candles with trade executions on top. Switch renderers or palettes live.',
 		},
 	},
 	{
 		slug: 'events',
 		description:
-			'Crosshair, click and visible-range events, coordinate conversions, synced charts and history loading.',
+			'Crosshair, readout, click, and visible-range events, coordinate conversions, synced charts, and loading older history.',
 		demo: {
 			name: 'events',
 			title: 'Synchronized charts and crosshair events demo',
 			height: 430,
-			caption: 'Two independent charts kept in sync through crosshairMove and visibleLogicalRangeChange.',
+			caption: 'Two independent charts synced via crosshairMove and visibleLogicalRangeChange.',
 		},
 	},
 	{
 		slug: 'level-of-detail',
-		description: 'Automatic multi-resolution bucket pyramids that keep pan and zoom constant-time at millions of bars.',
+		description: 'Automatic multi-resolution pyramids that keep pan and zoom fast across millions of bars.',
 	},
 	{
 		slug: 'datafeed',
 		description:
-			'Memory-capped history backed by a pull datafeed, with corrections, deletions and resolution switches.',
+			'Memory-capped history backed by a pull datafeed, with corrections, deletions, and resolution switches.',
 	},
 	{
 		slug: 'several-charts',
-		description: 'Shared worker pool, two-phase animation frames, ResizeObserver and off-screen pausing across charts.',
+		description:
+			'Shared worker pool, two-phase animation frames, ResizeObserver, and off-screen pausing for multi-chart pages.',
 	},
 	{
 		slug: 'save-restore',
-		description:
-			'Versioned plain-JSON serialization and atomic restoration of chart options, series, indicators, drawings and view.',
+		description: 'Save and restore chart options, series, indicators, drawings, and view state as versioned JSON.',
 	},
 	{
 		slug: 'accessibility',
-		description: 'Keyboard chart navigation, customizable key bindings and screen-reader data summaries.',
+		description: 'Keyboard navigation, custom key bindings, and screen-reader summaries for chart data.',
 	},
 	{
 		slug: 'errors',
-		description: 'Asynchronous engine, worker and refused-update errors delivered through subscribe("error").',
+		description: 'Handle async engine, worker, and refused-update errors via subscribe("error").',
 	},
 ];
 
@@ -596,9 +592,9 @@ async function generateReference(): Promise<void> {
 		},
 		[
 			NOTE('packages/engine/src/indicators/builtins.ts'),
-			'All built-in indicators execute inside the data engine (in a worker when available) and update incrementally on every tick. Windowed indicators recompute only around prepended bars; cumulative indicators stop as soon as their running state converges.',
+			'Built-in indicators run in the data engine (inside a Web Worker when available) and update incrementally on every tick. Windowed indicators only recompute around prepended bars; cumulative indicators stop as soon as their running state converges.',
 			table(['Indicator', 'Default inputs', 'Outputs & default colors', 'Parameters', 'Mode'], indicatorRows),
-			'See [Indicators](/guides/indicators/) for chaining, independent indicator panes, and mark-series inputs, or [Custom indicators](/guides/custom-indicators/) to register your own kernels.',
+			'See [Indicators](/guides/indicators/) for output chaining, separate panes, and mark-series inputs, or [Custom indicators](/guides/custom-indicators/) to register your own kernels.',
 		].join('\n\n'),
 	);
 
@@ -685,7 +681,7 @@ async function generateReference(): Promise<void> {
 			Object.entries(base.interaction)
 				.map(([name, value]) => `\`${name}\` ${fmt(value)}`)
 				.join(', '),
-			'Gestures the chart takes; `wheel` is `zoom`, `modifier` or `page`',
+			'Gestures handled by the chart; `wheel` is `zoom`, `modifier`, or `page`',
 		],
 		['`memoryLimit`', fmt(base.memoryLimit), 'Target byte cap in the data engine (requires datafeed)'],
 		['`redraw`', fmt(base.redraw), "`'auto'` (partial column redraws) or `'full'`"],

@@ -1,40 +1,32 @@
-# Pointer, wheel and touch
+# Pointer, wheel, and touch
 
 ```ts
-// A chart inside a page that scrolls: the page keeps the plain wheel and vertical swipes.
+// Embedded in a scrollable page: let plain wheel and vertical swipes scroll the page.
 const chart = createChart(element, {
 	interaction: { wheel: 'modifier', verticalSwipe: 'page' },
 });
 
-chart.applyOptions({ interaction: { drag: false } }); // changes one and keeps the others
+chart.applyOptions({ interaction: { drag: false } }); // updates one setting, keeps the rest
 ```
 
-By default the chart takes every gesture over it. The `interaction` option gives some back to the
-page:
+By default, the chart captures pointer, wheel, and touch gestures over its canvas. Use `interaction` to disable specific gestures or pass them back to the surrounding page:
 
-| Option          | Default | What it does                                                                            |
-| --------------- | ------- | --------------------------------------------------------------------------------------- |
-| `drag`          | `true`  | Dragging the pane scrolls time, and moves the price scales that do not autoscale        |
-| `kinetic`       | `true`  | A flick keeps scrolling with decaying speed                                             |
-| `pinch`         | `true`  | Two fingers zoom time and move it with them                                             |
-| `wheel`         | `zoom`  | `zoom`, `modifier` (zooms with Ctrl or ⌘ held, else the page scrolls) or `page`         |
-| `verticalSwipe` | `chart` | Who gets a vertical swipe that starts on the pane: the `chart` or the `page`            |
-| `priceAxis`     | `true`  | Dragging, the wheel, a pinch and a double click on a price axis scale it                |
-| `longPress`     | `400`   | Milliseconds a finger rests before it moves the crosshair instead of the bars; 0: never |
+| Option          | Default | Behavior                                                                                  |
+| --------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `drag`          | `true`  | Dragging the pane pans time (and shifts manual price scales vertically)                   |
+| `kinetic`       | `true`  | Fast flicks continue scrolling with momentum                                              |
+| `pinch`         | `true`  | Two-finger pinch zooms and pans the time axis                                             |
+| `wheel`         | `zoom`  | `zoom`, `modifier` (zoom only while holding Ctrl/⌘; otherwise scroll page), or `page`     |
+| `verticalSwipe` | `chart` | Whether a vertical touch swipe on the pane controls the `chart` or scrolls the `page`     |
+| `priceAxis`     | `true`  | Dragging, wheel, pinch, and double-click on a price axis scale or reset it                |
+| `longPress`     | `400`   | Hold time in ms before touch activates crosshair mode (`0` disables touch crosshair mode) |
 
-A trackpad pinch counts as a wheel with the Ctrl key, so it zooms with `modifier` too. A flick does
-not go on where the system asks for reduced motion (`prefers-reduced-motion`), whatever `kinetic`
-says.
+Trackpad pinches arrive as wheel events with the Ctrl modifier, so they still zoom when `wheel: 'modifier'` is set. Kinetic momentum is automatically disabled when the user has `prefers-reduced-motion` enabled.
 
-## The crosshair on a touch screen
+## Crosshair on touch screens
 
-A finger that rests on the pane for `longPress` milliseconds picks the crosshair up and moves it
-until it is lifted. The crosshair then stays where it is, for its values to be read, until the next
-tap. `crosshairMove` and `readout` tell of it like of a mouse ([events](events.md)).
+Holding a finger on the chart for `longPress` milliseconds activates the crosshair and lets you drag it across bars. When you lift your finger, the crosshair stays pinned so you can read the values until the next tap. Both `crosshairMove` and `readout` fire the same way as with a mouse (see [Events](events.md)).
 
-## What stays
+## What stays enabled
 
-The [keyboard navigator](accessibility.md) and the [drawing tools](drawings.md) are not affected by
-these options, nor are the methods of the time and price scales: a chart with every gesture off can
-still be moved by the page. The options are not part of [saved state](save-restore.md), as they
-belong to the page a chart is on rather than to what it shows.
+These options only affect direct pointer, wheel, and touch gestures. [Keyboard navigation](accessibility.md), [drawing tools](drawings.md), and programmatic time/price scale methods keep working even when all gestures are turned off. Because interaction settings belong to the host page layout rather than the chart's data view, they are not included in [saved state](save-restore.md).
