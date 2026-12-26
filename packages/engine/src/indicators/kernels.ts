@@ -240,11 +240,22 @@ export function macdKernel(
 	}
 }
 
+/** Share of the largest sum of squares held below which a variance has lost too many digits. */
+const VARIANCE_PRECISION = 1e-7;
+
 /**
  * Bollinger bands: the simple average plus and minus `multiplier` population standard deviations.
  * Outputs: upper, middle, lower. Windowed. Sums are kept relative to a value of the window (the
  * first one seen after a fresh start), which keeps the variance accurate for large prices.
- * State: started, has shift, shift, sum, sum of squares, missing count.
+ *
+ * A running sum keeps the rounding errors of the largest values that went through it. After a price
+ * collapsed, or one bar was off by orders of magnitude, they can be larger than the variance of the
+ * window, and the bands would be made of them until the next chunk. When the variance is that small
+ * next to the largest sum of squares since, the sums are taken from the window again, around a value
+ * in it. Then the variance is at least 1 / period of the sum, so this happens at most once per
+ * window however the prices move.
+ *
+ * State: started, has shift, shift, sum, sum of squares, missing count, largest sum of squares.
  */
 export function bollingerKernel(
 	buffer: Float64Array,
@@ -262,12 +273,14 @@ export function bollingerKernel(
 	let sum = state[3]!;
 	let squares = state[4]!;
 	let missing = state[5]!;
+	let largest = state[6]!;
 	if (state[0] === 0) {
 		hasShift = 0;
 		shift = 0;
 		sum = 0;
 		squares = 0;
 		missing = 0;
+		largest = 0;
 		for (let r = offset - carry; r < offset; r++) {
 			const v = buffer[r]!;
 			if (v - v !== 0) {
@@ -303,8 +316,24 @@ export function bollingerKernel(
 			buffer[2 * stride + r] = NaN;
 			buffer[3 * stride + r] = NaN;
 		} else {
-			const mean = sum / period;
+			if (squares > largest) {
+				largest = squares;
+			}
+			let mean = sum / period;
 			let variance = squares / period - mean * mean;
+			if (largest > 0 && variance * period < largest * VARIANCE_PRECISION) {
+				shift = v;
+				sum = 0;
+				squares = 0;
+				for (let k = r - back; k <= r; k++) {
+					const d = buffer[k]! - shift;
+					sum += d;
+					squares += d * d;
+				}
+				largest = squares;
+				mean = sum / period;
+				variance = squares / period - mean * mean;
+			}
 			if (variance < 0) {
 				variance = 0;
 			}
@@ -328,6 +357,7 @@ export function bollingerKernel(
 	state[3] = sum;
 	state[4] = squares;
 	state[5] = missing;
+	state[6] = largest;
 }
 
 /**

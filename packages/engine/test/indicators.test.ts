@@ -465,6 +465,53 @@ describe('indicator kernels against brute force', () => {
 		}
 	});
 
+	it('bollinger keeps its digits when the prices of a chunk differ by orders of magnitude', () => {
+		const r = random(5);
+		const noise = (): number => 1 + (r() - 0.5) * 0.005;
+		const cases = {
+			// A token that falls from 80 to 0.0001 in a few days of minutes.
+			collapse: Array.from({ length: CHUNK_ROWS }, (_, i) => {
+				const fallen = Math.min(1, Math.max(0, (i - 1440) / 5000));
+				return 80 * Math.exp(-fallen * Math.log(80 / 1e-4)) * noise();
+			}),
+			// One bar with its decimal point in the wrong place.
+			misprint: Array.from({ length: CHUNK_ROWS }, (_, i) => (i === 100 ? 5e8 : 50_000 + r() - 0.5)),
+			// Prices that do not move, after some that did.
+			flat: Array.from({ length: CHUNK_ROWS }, (_, i) => (i < 3000 ? 1000 * noise() : 0.1)),
+		};
+		for (const [name, prices] of Object.entries(cases)) {
+			const [upper, , lower] = run(bollinger, { period: 20 }, [prices]);
+			const [upperRef, , lowerRef] = bollingerRef(prices, 20, 2);
+			let worst = 0;
+			for (let i = 19; i < prices.length; i++) {
+				const width = upperRef![i]! - lowerRef![i]!;
+				// A flat window has the width 0 apart from the rounding of the reference's own mean.
+				worst = Math.max(worst, Math.abs(upper![i]! - lower![i]! - width) / Math.max(width, 1e-9 * prices[i]!));
+			}
+			expect({ name, close: worst < 1e-4, worst }).toEqual({ name, close: true, worst });
+		}
+	});
+
+	it('bollinger gives the same bits however its rows are sliced', () => {
+		// Sums taken again along the way must not depend on where a slice starts: one row at a time, as
+		// ticks compute them, against a chunk at a time.
+		const prices = Array.from({ length: 2000 }, (_, i) => (i % 300 === 7 ? 1e9 : 1 + Math.sin(i) * 1e-3));
+		const params = resolveParams(bollinger.params, { period: 20 });
+		const lookback = bollinger.lookback(params);
+		const compute = (size: number): number[] => {
+			const stride = lookback + prices.length;
+			const buffer = new Float64Array(4 * stride).fill(NaN);
+			buffer.set(prices, lookback);
+			const state = new Float64Array(bollinger.stateSize(params));
+			for (let i = 0; i < prices.length; i += size) {
+				bollinger.kernel(buffer, lookback + i, Math.min(size, prices.length - i), state, lookback, params);
+			}
+			return Array.from(buffer.subarray(stride));
+		};
+		expect(compute(1)).toEqual(compute(prices.length));
+		expect(compute(37)).toEqual(compute(prices.length));
+	});
+
 	it('averages read an infinite value as a missing one, and go on after it', () => {
 		const names = new Set(['sma', 'ema', 'wma', 'rsi', 'macd', 'bollinger', 'atr', 'vwap']);
 		const columns: Record<string, number[]> = {
