@@ -466,6 +466,8 @@ export abstract class MarkSeries {
 	/** The picture held is gone (the browser lost the canvas): the next frame draws it again. */
 	public forget(): void {
 		this._gpu.backend?.release();
+		// A layer that takes its image for the last frame's would only move it, or draw what changed.
+		this._gl.stale();
 		this._drawn.fill(Number.NaN);
 	}
 

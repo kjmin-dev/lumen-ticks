@@ -211,6 +211,22 @@ describe('WebGL2 heatmap from palette slots', () => {
 		expect(calls.some(call => call.name === 'drawImage' && call.args[0] === canvas)).toBe(false);
 	});
 
+	it('draws all of the picture again after the browser lost the retained image', async () => {
+		const heat = t.chart.addSeries('heatmap', { valueMin: 0, valueMax: 199 });
+		heat.setData(grid((c, r) => c * 20 + r));
+		await t.settle();
+		expect(heat.renderer().effective).toBe('webgl2');
+		const drawn = t.gl!.draws.length;
+		const { canvas, calls } = t.retained();
+		calls.length = 0;
+		t.canvases()[0]!.dispatchEvent(new Event('contextrestored', { bubbles: true }));
+		t.runFrames();
+		expect(t.gl!.draws.length).toBe(drawn + 1);
+		const copy = calls.find(call => call.name === 'drawImage' && call.args[0] === t.gl!.canvas)!;
+		// The whole pane, which the image holds transposed.
+		expect(copy.args.slice(3, 5)).toEqual([canvas.height, canvas.width]);
+	});
+
 	it('takes a new palette without quantizing or uploading the slots again', async () => {
 		const heat = t.chart.addSeries('heatmap', { valueMin: 0, valueMax: 199 });
 		heat.setData(grid((c, r) => c * 20 + r));
