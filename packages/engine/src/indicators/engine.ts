@@ -631,6 +631,28 @@ export class IndicatorEngine {
 		this._copy(entry.instance, entry.index, level, start, start + count, data, count, offset);
 	}
 
+	/** Ids of the derived series. */
+	public outputs(): number[] {
+		return [...this._byOutput.keys()];
+	}
+
+	/** The last value of a derived series in the chunk that ends before row `end`; NaN without one. */
+	public latest(series: number, end: number): number {
+		const entry = this._byOutput.get(series);
+		const store = entry?.instance.store ?? null;
+		if (entry === undefined || store === null || store.length === 0) {
+			return NaN;
+		}
+		const last = Math.min(end, store.end) - 1;
+		for (let row = last; row >= Math.max(store.first, (last >> CHUNK_SHIFT) << CHUNK_SHIFT); row--) {
+			const value = store.value(entry.index, row);
+			if (value === value) {
+				return value;
+			}
+		}
+		return NaN;
+	}
+
 	// Internals
 
 	/** Resolves which instance each input reads. An input may only read an instance created earlier. */

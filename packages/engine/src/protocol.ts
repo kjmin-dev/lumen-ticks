@@ -412,6 +412,13 @@ export interface EngineEvent {
 	end: number;
 	/** The window held by the client no longer matches the engine and has to be requested again. */
 	stale: boolean;
+	/**
+	 * With `stale`, the latest value of every series and indicator output, as triples of a series id,
+	 * the open and the close of its last row with a value (twice the value for a line; NaN for a
+	 * series without one). A client that looks at history holds neither that row nor a patch of it,
+	 * and still shows the value. Engines older than this field leave it out.
+	 */
+	latest?: Float64Array;
 	/** Rows the command could not apply (out-of-order times, unknown series). */
 	rejected: number;
 	/**
@@ -509,6 +516,9 @@ export function transferables(event: EngineEvent): ArrayBuffer[] {
 		for (const patch of event.patches) {
 			add(patch.data.buffer as ArrayBuffer);
 		}
+	}
+	if (event.latest !== undefined) {
+		add(event.latest.buffer as ArrayBuffer);
 	}
 	if (event.resolved !== undefined) {
 		add(event.resolved.positions.buffer as ArrayBuffer);

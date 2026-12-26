@@ -1,4 +1,4 @@
-import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT, TIME } from './chunk.js';
+import { CHUNK_MASK, CHUNK_ROWS, CHUNK_SHIFT, CLOSE, OPEN, TIME, VALUE } from './chunk.js';
 import { IndicatorEngine } from './indicators/engine.js';
 import { MarksEngine } from './marks/engine.js';
 import type { MarksOutcome } from './marks/engine.js';
@@ -695,10 +695,47 @@ export class EngineCore {
 			event.first = main.store.first;
 			event.end = main.store.end;
 		}
+		if (event.stale) {
+			event.latest = this._latest(event.end);
+		}
 		const computing = this._indicators.pending;
 		if (computing > 0) {
 			event.computing = computing;
 		}
+	}
+
+	/**
+	 * The latest value of every series and indicator output (see `EngineEvent.latest`). The last
+	 * chunk of a store is never let go, so this looks there and no further back.
+	 */
+	private _latest(end: number): Float64Array {
+		const outputs = this._indicators.outputs();
+		const latest = new Float64Array(3 * (this._series.size + outputs.length)).fill(NaN);
+		let at = 0;
+		for (const state of this._series.values()) {
+			latest[at] = state.id;
+			const store = state.store;
+			const open = state.kind === 'ohlcv' ? OPEN : VALUE;
+			const close = state.kind === 'ohlcv' ? CLOSE : VALUE;
+			const from = Math.max(store.first, ((store.end - 1) >> CHUNK_SHIFT) << CHUNK_SHIFT);
+			for (let row = store.end - 1; row >= from; row--) {
+				const value = store.value(close, row);
+				if (value === value) {
+					latest[at + 1] = store.value(open, row);
+					latest[at + 2] = value;
+					break;
+				}
+			}
+			at += 3;
+		}
+		for (const id of outputs) {
+			const value = this._indicators.latest(id, end);
+			latest[at] = id;
+			latest[at + 1] = value;
+			latest[at + 2] = value;
+			at += 3;
+		}
+		return latest;
 	}
 
 	/** The main timeline changed: every pyramid is built again, and every indicator recomputed. */

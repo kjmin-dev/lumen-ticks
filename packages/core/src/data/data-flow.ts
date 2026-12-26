@@ -257,10 +257,23 @@ export class DataFlow {
 	};
 
 	/**
-	 * Takes the latest value of each series straight from the patches. The last bar is often outside
-	 * the window held by the cache (the user is looking at history), and its value is still shown.
+	 * Takes the latest value of each series straight from the patches, or from the event itself after
+	 * a change that sends none (a new history, removed bars, a computed indicator). The last bar is
+	 * often outside the window held by the cache (the user is looking at history), and its value is
+	 * still shown.
 	 */
 	private _trackLastValues(event: EngineEvent): void {
+		const latest = event.latest;
+		if (latest !== undefined) {
+			for (let i = 0; i + 2 < latest.length; i += 3) {
+				const series = this._series.find(entry => entry.engineId === latest[i]);
+				// A value from before a `setData` still on its way to the engine is of the old history.
+				if (series !== undefined && event.ack >= series.reloadSeq) {
+					series.lastValue = latest[i + 2]!;
+					series.lastUp = latest[i + 2]! >= latest[i + 1]!;
+				}
+			}
+		}
 		const patches = event.packedPatches;
 		if (patches === undefined) {
 			return;

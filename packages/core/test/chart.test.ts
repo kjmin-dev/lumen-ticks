@@ -190,6 +190,7 @@ function candles(count: number, start = 0) {
 	return { time, open, high, low, close };
 }
 
+const lastOf = (series: unknown): number => (series as { lastValue: number }).lastValue;
 const idOf = (series: unknown): number => (series as { engineId: number }).engineId;
 const tasks = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -937,6 +938,38 @@ describe('chart with series', () => {
 		series.update({ time: data.time[last]!, open: data.open[last]!, high: close, low: data.low[last]!, close });
 		await settle();
 		expect((series as unknown as { lastValue: number }).lastValue).toBe(close);
+	});
+
+	it('knows the last value of data it only shows the history of', async () => {
+		const data = candles(50_000);
+		const series = chart.addSeries('candlestick');
+		const average = series.addIndicator('sma', { params: { period: 5 } }).output();
+		series.setData(data);
+		chart.timeScale().setVisibleLogicalRange({ from: 1000, to: 1100 });
+		await settle();
+		expect(cacheOf().start + cacheOf().count).toBeLessThan(50_000);
+		expect(lastOf(series)).toBe(data.close[49_999]);
+		expect(average.lastValue()).toBeCloseTo(data.close.slice(-5).reduce((sum, value) => sum + value) / 5, 9);
+
+		// The last bars go: the value of a bar that is no more must not stay.
+		series.removeBars({ from: data.time[49_990]!, to: data.time[49_999]! });
+		await settle();
+		expect(lastOf(series)).toBe(data.close[49_989]);
+		expect(average.lastValue()).toBeCloseTo(
+			data.close.slice(49_985, 49_990).reduce((sum, value) => sum + value) / 5,
+			9,
+		);
+
+		// Another history, while still looking at old bars of it.
+		const other = candles(40_000);
+		other.close[39_999] = 123.5;
+		series.setData(other);
+		await settle();
+		expect(lastOf(series)).toBe(123.5);
+
+		series.setData(candles(0));
+		await settle();
+		expect(lastOf(series)).toBeNaN();
 	});
 
 	it('reports rejected data by leaving the chart empty, and survives destroy while loading', async () => {
