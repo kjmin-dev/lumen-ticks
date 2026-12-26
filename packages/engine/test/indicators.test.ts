@@ -22,6 +22,7 @@ import {
 	supertrend,
 	vwap,
 	wma,
+	wpr,
 } from '@lumen-ticks/engine';
 import { describe, expect, it } from 'vitest';
 import { random } from './helpers';
@@ -596,6 +597,26 @@ describe('indicator kernels against brute force', () => {
 					NaN,
 				]);
 			});
+
+			it('wpr: Williams %R, the stochastic counted from the top', () => {
+				for (const period of [1, 14]) {
+					const output = run(wpr, { period }, [data.h, data.l, data.c], first)[0]!;
+					const expected = stochasticRef(data.h, data.l, data.c, period, 1, 1)[0]!.map(value => value - 100);
+					expect(mismatch(output, expected, 1e-9)).toBeNull();
+				}
+				// At the top it is 0 and not -0; without a range there is none.
+				const top = run(
+					wpr,
+					{ period: 2 },
+					[
+						[2, 3, 3, 3],
+						[1, 2, 3, 3],
+						[2, 3, 3, 3],
+					],
+					first,
+				)[0]!;
+				expect(Array.from(top)).toEqual([NaN, 0, 0, NaN]);
+			});
 		});
 	}
 
@@ -642,6 +663,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[wpr, {}, [clean.h, clean.l, clean.c]],
 			[mfi, {}, [typical(clean), clean.v]],
 			[keltner, {}, [clean.c, clean.h, clean.l, clean.c]],
 			[sar, {}, [clean.h, clean.l, clean.c]],
@@ -684,6 +706,7 @@ describe('indicator kernels against brute force', () => {
 			[bollinger, {}, b => [b.c]],
 			[stochastic, {}, b => [b.h, b.l, b.c]],
 			[highest, { period: 50 }, b => [b.h]],
+			[wpr, {}, b => [b.h, b.l, b.c]],
 			[mfi, {}, b => [typical(b), b.v]],
 			[cci, {}, b => [typical(b)]],
 		];

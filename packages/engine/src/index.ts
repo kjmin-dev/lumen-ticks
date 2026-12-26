@@ -54,6 +54,7 @@ export {
 	supertrend,
 	vwap,
 	wma,
+	wpr,
 } from './indicators/builtins.js';
 export {
 	type IndicatorDefinition,

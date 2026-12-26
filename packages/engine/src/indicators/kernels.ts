@@ -970,3 +970,37 @@ export function mfiKernel(
 		buffer[2 * stride + r] = value - value === 0 ? value : NaN;
 	}
 }
+
+/**
+ * Williams %R: how far the close lies below the highest high of the last `period` bars, as a share of
+ * their range, from 0 at the top to -100 at the bottom. Inputs: high, low, close. A range of zero
+ * leaves it undefined. Windowed and stateless, as the rolling extremes are.
+ */
+export function wprKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 4;
+	const end = offset + length;
+	const out = 3 * stride;
+	rawScratch = scratch(rawScratch, length);
+	const lows = rawScratch;
+	rollingExtreme(buffer, 0, offset, end, period, true, buffer, out + offset);
+	rollingExtreme(buffer, stride, offset, end, period, false, lows, 0);
+	let missing = -Infinity;
+	for (let r = offset - carry; r < end; r++) {
+		if (buffer[r] !== buffer[r] || buffer[stride + r] !== buffer[stride + r]) {
+			missing = r;
+		}
+		if (r >= offset) {
+			const highest = buffer[out + r]!;
+			const value = (100 * (buffer[2 * stride + r]! - highest)) / (highest - lows[r - offset]!);
+			buffer[out + r] = missing > r - period || value - value !== 0 ? NaN : value;
+		}
+	}
+}

@@ -18,6 +18,7 @@ import {
 	supertrendKernel,
 	vwapKernel,
 	wmaKernel,
+	wprKernel,
 } from './kernels.js';
 
 function period(value: number): IndicatorParam {
@@ -282,6 +283,18 @@ export const mfi: IndicatorDefinition = {
 	warmup: params => params[0]!,
 };
 
+export const wpr: IndicatorDefinition = {
+	name: 'wpr',
+	inputs: ['high', 'low', 'close'],
+	outputs: [{ name: 'value', color: '#7e57c2' }],
+	params: [period(14)],
+	windowed: true,
+	kernel: wprKernel,
+	stateSize: constant(0),
+	lookback: window(0),
+	warmup: window(0),
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -302,4 +315,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sar,
 	keltner,
 	mfi,
+	wpr,
 ];
