@@ -131,7 +131,7 @@ export class MarksEngine {
 	public *change(series: number, change: MarksChange, outcome: MarksOutcome): Generator<undefined, void, undefined> {
 		if (change.op === 'add') {
 			this._series.set(series, {
-				store: change.kind === 'heatmap' ? new HeatmapStore() : new ScatterStore(),
+				store: change.kind === 'heatmap' ? new HeatmapStore() : new ScatterStore(change.timeline?.interval),
 				generation: 0,
 				subscription: null,
 				fetchable: change.fetchable === true,

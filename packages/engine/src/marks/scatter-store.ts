@@ -62,6 +62,38 @@ interface ScatterSummary {
 	tailTies: number;
 	high: number;
 	low: number;
+	/** The time buckets its points fall in, where the series makes a timeline of them. */
+	buckets: ScatterBuckets | null;
+}
+
+/**
+ * The buckets of a timeline the points of a chunk let go fall in: bucket numbers (`floor(time /
+ * interval)`) in order, counted from the first one's. Cells of the coarse levels cannot tell them, as
+ * a cell can span several buckets and knows only the first and last time of its points.
+ */
+interface ScatterBuckets {
+	first: number;
+	offsets: Uint32Array | Float64Array;
+}
+
+/** The buckets of the points `times`, in time order. */
+function bucketsOf(times: Float64Array, interval: number): ScatterBuckets {
+	const first = Math.floor(times[0]! / interval);
+	const offsets: number[] = [0];
+	let last = 0;
+	for (const time of times) {
+		const offset = Math.floor(time / interval) - first;
+		if (offset !== last) {
+			offsets.push(offset);
+			last = offset;
+		}
+	}
+	return { first, offsets: last < 2 ** 32 ? Uint32Array.from(offsets) : Float64Array.from(offsets) };
+}
+
+/** Bytes the buckets of a chunk's summary take. */
+function bucketBytes(summary: ScatterSummary): number {
+	return summary.buckets?.offsets.byteLength ?? 0;
 }
 
 const NO_TIME = new Float64Array(0);
@@ -91,11 +123,15 @@ export class ScatterColumns {
 	private _base = 0;
 	private readonly _counted: boolean;
 	private _sized = false;
-	/** Chunks let go under the memory limit. */
+	/** Chunks let go under the memory limit, and the bytes of the buckets their summaries keep. */
 	private _evicted = 0;
+	private _bucketBytes = 0;
+	/** Width of the buckets a summary keeps, in milliseconds (see `ScatterBuckets`); 0 for none. */
+	private readonly _interval: number;
 
-	public constructor(counted = false) {
+	public constructor(counted = false, interval = 0) {
 		this._counted = counted;
+		this._interval = interval;
 	}
 
 	public get count(): number {
@@ -115,7 +151,8 @@ export class ScatterColumns {
 		const resident = this._chunks.length - this._evicted;
 		return (
 			resident * CHUNK_ROWS * (20 + (this._counted ? 36 : 0) + (this._sized ? 4 : 0)) +
-			this._evicted * MARKS_SUMMARY_BYTES
+			this._evicted * MARKS_SUMMARY_BYTES +
+			this._bucketBytes
 		);
 	}
 
@@ -131,6 +168,7 @@ export class ScatterColumns {
 		this._base = 0;
 		this._sized = false;
 		this._evicted = 0;
+		this._bucketBytes = 0;
 	}
 
 	/** Chunks let go under the memory limit. */
@@ -210,7 +248,15 @@ export class ScatterColumns {
 			tailTies,
 			high: checksum.high,
 			low: checksum.low,
+			buckets: this._interval > 0 ? bucketsOf(this._times(n), this._interval) : null,
 		};
+	}
+
+	/** The times of the rows of chunk `n`, held. */
+	private _times(n: number): Float64Array {
+		const from = this.chunkStart(n);
+		const at = from & CHUNK_MASK;
+		return this._chunk(from).time.subarray(at, at + this.chunkEnd(n) - from);
 	}
 
 	/**
@@ -238,7 +284,8 @@ export class ScatterColumns {
 		chunk.pMin = null;
 		chunk.pMax = null;
 		this._evicted++;
-		return this.chunkBytes;
+		this._bucketBytes += bucketBytes(summary);
+		return this.chunkBytes - bucketBytes(summary);
 	}
 
 	/**
@@ -325,6 +372,7 @@ export class ScatterColumns {
 		chunk.pMax = fresh.pMax;
 		chunk.summary = null;
 		this._evicted--;
+		this._bucketBytes -= bucketBytes(summary);
 		return summary;
 	}
 
@@ -345,6 +393,7 @@ export class ScatterColumns {
 		chunk.pMin = null;
 		chunk.pMax = null;
 		this._evicted++;
+		this._bucketBytes += bucketBytes(summary);
 	}
 
 	/** Gives every row a size, NaN (the series' size) for the rows there are. */
@@ -570,6 +619,71 @@ export class ScatterColumns {
 		return this._search(t => Math.floor(t / step) < bucket, false);
 	}
 
+	/** First chunk whose last time `before` is false for (see `_search`), or the one after the last. */
+	private _searchChunk(before: (time: number) => boolean): number {
+		let a = this.firstChunk;
+		let b = this.lastChunk + 1;
+		while (a < b) {
+			// Chunk numbers are signed once points are prepended: `>>> 1` would not halve a negative sum.
+			const mid = a + ((b - a) >> 1);
+			if (before(this.chunkLastTime(mid))) {
+				a = mid + 1;
+			} else {
+				b = mid;
+			}
+		}
+		return a;
+	}
+
+	/**
+	 * The starts of the buckets of `interval` milliseconds that hold points with times in `[from, to)`,
+	 * in order: from the points held, and from the buckets kept of chunks let go. Those are of the
+	 * interval the store was made with; asking for others is a fault of the caller, and throws.
+	 */
+	public bucketTimes(interval: number, from: number, to: number): number[] {
+		const times: number[] = [];
+		if (this.count === 0 || !(from < to)) {
+			return times;
+		}
+		let last = Number.NaN;
+		const push = (bucket: number): void => {
+			if (bucket !== last) {
+				times.push(bucket * interval);
+				last = bucket;
+			}
+		};
+		for (let n = this._searchChunk(t => t < from); n <= this.lastChunk && this.chunkFirstTime(n) < to; n++) {
+			const summary = this.summaryOf(n);
+			if (summary === null) {
+				const end = Math.min(this.chunkEnd(n), this.lowerBound(to));
+				for (let row = Math.max(this.chunkStart(n), this.lowerBound(from)); row < end; row++) {
+					push(Math.floor(this.timeAt(row) / interval));
+				}
+				continue;
+			}
+			if (summary.buckets === null || interval !== this._interval) {
+				evictedRead();
+			}
+			// From the bucket `from` falls in, which may start before it.
+			const { first, offsets } = summary.buckets;
+			const low = Math.floor(from / interval) - first;
+			let at = 0;
+			let hi = offsets.length;
+			while (at < hi) {
+				const mid = (at + hi) >> 1;
+				if (offsets[mid]! < low) {
+					at = mid + 1;
+				} else {
+					hi = mid;
+				}
+			}
+			for (; at < offsets.length && (first + offsets[at]!) * interval < to; at++) {
+				push(first + offsets[at]!);
+			}
+		}
+		return times;
+	}
+
 	/**
 	 * First row whose time `before` is false for, `before` being true up to some time and false from
 	 * then on. With chunks let go, the chunk is found first by the times at its edges; in a chunk let
@@ -579,17 +693,7 @@ export class ScatterColumns {
 		let lo = this.first;
 		let hi = this.end;
 		if (this._evicted > 0 && hi > lo) {
-			let a = this.firstChunk;
-			let b = this.lastChunk + 1;
-			while (a < b) {
-				// Chunk numbers are signed once points are prepended: `>>> 1` would not halve a negative sum.
-				const mid = a + ((b - a) >> 1);
-				if (before(this.chunkLastTime(mid))) {
-					a = mid + 1;
-				} else {
-					b = mid;
-				}
-			}
+			const a = this._searchChunk(before);
 			if (a > this.lastChunk) {
 				return this.end;
 			}
@@ -824,8 +928,10 @@ export class ScatterColumns {
 		const lastChunk = (this.end - 1) >> SCATTER_CHUNK_SHIFT;
 		const drop = (from: number, to: number): void => {
 			for (let i = from; i < to; i++) {
-				if (chunks[i]!.summary !== null) {
+				const summary = chunks[i]!.summary;
+				if (summary !== null) {
 					this._evicted--;
+					this._bucketBytes -= bucketBytes(summary);
 				}
 			}
 		};
@@ -939,7 +1045,7 @@ interface ScatterLevel extends CellCursor {
  */
 export class ScatterStore implements MarksStore {
 	public readonly kind = 'scatter';
-	private readonly _points = new ScatterColumns();
+	private readonly _points: ScatterColumns;
 	private readonly _levels: ScatterLevel[] = [];
 	private _changed = Infinity;
 	private _binHeight = 0;
@@ -952,6 +1058,11 @@ export class ScatterStore implements MarksStore {
 	private _valueMax = -Infinity;
 	/** While `_prepare` runs: the chunks it made, to be let go again if the change cannot run. */
 	private _log: Revival[] | null = null;
+
+	/** `interval`: the width of the buckets of the timeline the points make, 0 for a series that makes none. */
+	public constructor(interval = 0) {
+		this._points = new ScatterColumns(false, interval);
+	}
 
 	public get byteLength(): number {
 		let bytes = this._points.byteLength;
@@ -2376,84 +2487,7 @@ export class ScatterStore implements MarksStore {
 	// A timeline made from the points
 
 	public bucketTimes(interval: number, from: number, to: number): number[] {
-		const points = this._points;
-		const times: number[] = [];
-		if (!(interval > 0) || points.count === 0) {
-			return times;
-		}
-		const start = points.lowerBound(from);
-		const end = points.lowerBound(to);
-		let last = Number.NaN;
-		const push = (t: number): void => {
-			if (t >= from && t < to) {
-				const bucket = Math.floor(t / interval) * interval;
-				if (bucket !== last) {
-					times.push(bucket);
-					last = bucket;
-				}
-			}
-		};
-		if (points.evictedCount === 0) {
-			for (let row = start; row < end; row++) {
-				push(points.timeAt(row));
-			}
-			return times;
-		}
-		if (end <= start) {
-			return times;
-		}
-		const firstChunk = start >> SCATTER_CHUNK_SHIFT;
-		const lastChunk = (end - 1) >> SCATTER_CHUNK_SHIFT;
-		for (let n = firstChunk; n <= lastChunk; n++) {
-			const lo = Math.max(start, points.chunkStart(n));
-			const hi = Math.min(end, points.chunkEnd(n));
-			if (hi <= lo) {
-				continue;
-			}
-			if (!points.isEvicted(n)) {
-				for (let row = lo; row < hi; row++) {
-					push(points.timeAt(row));
-				}
-				continue;
-			}
-			// Chunk let go: read bucket starts from the finest resident coarse level covering its times.
-			const cFrom = Math.max(from, points.chunkFirstTime(n));
-			const cTo = Math.min(to, points.chunkLastTime(n) + 1);
-			for (let l = 0; l < this._levels.length; l++) {
-				const level = this._levels[l]!;
-				const cols = level.columns;
-				const half = level.step * 0.5;
-				const r0 = cols.lowerBound(cFrom - half);
-				const r1 = cols.upperBound(cTo + half);
-				const ev: number[] = [];
-				cols.missing(r0, r1, ev);
-				if (ev.length > 0) {
-					continue;
-				}
-				const found: number[] = [];
-				for (let r = r0; r < r1; r++) {
-					const t0 = cols.tMinAt(r);
-					const t1 = cols.tMaxAt(r);
-					if (t1 >= cFrom && t0 < cTo) {
-						if (t0 >= from && t0 < to) {
-							found.push(Math.floor(t0 / interval) * interval);
-						}
-						if (t1 >= from && t1 < to) {
-							found.push(Math.floor(t1 / interval) * interval);
-						}
-					}
-				}
-				found.sort((a, b) => a - b);
-				for (const bucket of found) {
-					if (bucket !== last && !(bucket < last)) {
-						times.push(bucket);
-						last = bucket;
-					}
-				}
-				break;
-			}
-		}
-		return times;
+		return interval > 0 ? this._points.bucketTimes(interval, from, to) : [];
 	}
 
 	// Indicators over the points

@@ -74,4 +74,60 @@ describe('a timeline made from marks', () => {
 		run(core, { type: 'marks', series: MARKS, change: { op: 'delete', from: MIN, to: 2 * MIN } });
 		expect(timeline(core)).toEqual(minutes(0, 3, 4, 5));
 	});
+
+	it('keeps the bars of marks let go when a series joins, leaves or changes a shared timeline', () => {
+		// A trade every six seconds, but none in every seventh minute: cells of the coarse levels hold
+		// several minutes each. One engine lets go of what it can, the other keeps everything.
+		const list: number[] = [];
+		for (let i = 0; i < 350_000; i++) {
+			if (Math.floor(i / 10) % 7 !== 3) {
+				list.push(i * 6000);
+			}
+		}
+		const [limited, full] = [new EngineCore(), new EngineCore()];
+		const both = (body: Parameters<typeof run>[1]): void => {
+			for (const core of [limited, full]) {
+				run(core, structuredClone(body));
+				while (core.backgroundStep()) {
+					// Until the chunks beyond the limit are let go.
+				}
+			}
+		};
+		const expectSame = (step: string): void => {
+			const held = timeline(limited);
+			expect(held.length, `bars once ${step}`).toBe(timeline(full).length);
+			expect(held, `bars once ${step}`).toEqual(timeline(full));
+		};
+		const add = (series: number, interval = MIN): void => {
+			const link = { series: LINE, interval };
+			both({ type: 'marks', series, change: { op: 'add', kind: 'scatter', fetchable: true, timeline: link } });
+		};
+		run(limited, { type: 'limit', bytes: 1 });
+		both({ type: 'add', series: LINE, kind: 'line' });
+		add(MARKS);
+		both({ type: 'marks', series: MARKS, change: { op: 'set', data: points(list) } });
+		// The chunks between the first and the last one, 65,536 trades of 20 bytes each.
+		expect(limited.memory.bytes).toBeLessThan(full.memory.bytes - 2 * 65_536 * 20);
+		expectSame('one series is set');
+		// Another joins, in a minute without trades and in minutes with some.
+		add(MARKS + 1);
+		both({ type: 'marks', series: MARKS + 1, change: { op: 'set', data: points(minutes(3, 5, 9000)) } });
+		expectSame('another joins');
+		// Its marks go: the minutes the first one has trades in, let go or not, keep their bars.
+		both({ type: 'marks', series: MARKS + 1, change: { op: 'delete', from: 2 * MIN, to: 9500 * MIN } });
+		expectSame('its marks are removed');
+		both({ type: 'marks', series: MARKS + 1, change: { op: 'append', data: points(minutes(9001, 99_999)) } });
+		add(MARKS + 2, 15 * MIN);
+		both({ type: 'marks', series: MARKS + 2, change: { op: 'set', data: points(minutes(1, 40_000)) } });
+		expectSame('one of another interval joins');
+		both({ type: 'marks', series: MARKS + 2, change: { op: 'remove' } });
+		both({ type: 'marks', series: MARKS + 1, change: { op: 'remove' } });
+		expectSame('both have left');
+		// Trades moved into a minute without any, among the trades held at the end.
+		const empty = Math.floor(list.at(-1)! / MIN / 7) * 7 - 4;
+		const [from, to] = [(empty - 1) * MIN, empty * MIN + 7];
+		both({ type: 'marks', series: MARKS, change: { op: 'correct', data: points([from, to]), from, to } });
+		expect(timeline(full)).toContain(empty * MIN);
+		expectSame('a trade is corrected into an empty minute');
+	});
 });

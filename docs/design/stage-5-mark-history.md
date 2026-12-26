@@ -109,8 +109,10 @@ file differ, this one says what the library does now. The measurements are in
   coarse level to draw from.
 - **Summaries.** A scatter chunk (raw or coarse) keeps its row count, its first and last time, how
   many rows share those times, and a 64-bit checksum (raw level 0); a chunk whose rows share one time
-  (or one time bucket for a coarse scatter level) is kept. A heatmap chunk keeps a checksum of its
-  cells at level 0.
+  (or one time bucket for a coarse scatter level) is kept. A scatter that makes a timeline
+  (section 8) also keeps the timeline's buckets its points fall in, 4 bytes each: a cell of a coarse
+  level can span several and knows only its first and last time. A heatmap chunk keeps a checksum of
+  its cells at level 0.
 - **Fetching back and materializing coarse levels.** Before reporting missing chunks for a coarse
   window, the engine tries `store.materialize(level, start, end)`: when finer levels underneath are
   still resident, evicted coarse chunks rebuild immediately with zero fetch and no `partial` answer.
@@ -247,7 +249,8 @@ file differ, this one says what the library does now. The measurements are in
   chart without bars: they share a single hidden line series whose bars the engine keeps equal to the
   sorted, deduplicated union of all contributors' buckets (`MarksTimeline`), one per heatmap column or
   per `interval` milliseconds that hold marks (a minute by default for a scatter). Appends, prepends,
-  corrections, removals, and removing individual contributors keep the union exact; the hidden line
+  corrections, removals, and removing individual contributors keep the union exact, also over marks
+  let go (section 4.7); the hidden line
   series is removed once the last contributing mark series is removed. Like the datafeed, `timeline`
   is not saved with the state.
 - The engine protocol gains `prepend`, `correct`, and `delete` marks changes, `bounds` on

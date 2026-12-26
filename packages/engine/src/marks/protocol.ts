@@ -304,7 +304,8 @@ export interface MarksStore {
 
 	/**
 	 * The starts of the buckets of `interval` milliseconds (heatmap columns for 0) that hold marks
-	 * with times in `[from, to)`, in order.
+	 * with times in `[from, to)`, in order, marks let go included. `interval` is that of the timeline
+	 * the series was added with.
 	 */
 	bucketTimes(interval: number, from: number, to: number): number[];
 }
