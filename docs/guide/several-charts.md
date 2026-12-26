@@ -3,37 +3,24 @@
 ```ts
 import { configureWorker, createChart, createWorkerPool } from '@lumen-ticks/core';
 
-// Optional: cap shared workers globally (same as `setMaxWorkers(2)`), or configure a bundler entry once.
+// Optional: cap shared workers globally (equivalent to `setMaxWorkers(2)`), or set a bundler entry once.
 configureWorker({ maxWorkers: 2 });
 const charts = cells.map(cell => createChart(cell));
 
-// Optional: isolate a heavy flagship chart on a dedicated worker, or create a scoped pool with pre-warming.
+// Optional: isolate a heavy flagship chart on its own worker, or create a separate pre-warmed pool.
 const watchlistPool = createWorkerPool({ maxWorkers: 2 });
 watchlistPool.warmup(1);
 const mainChart = createChart(mainCell, { worker: 'dedicated' });
 ```
 
-Charts share what the browser gives them instead of each taking its own:
+Multiple charts on the same page automatically share browser resources instead of spinning up separate loops, observers, and workers:
 
-- **Workers.** The first charts get a worker each, up to a limit: 4, or one less than the number of
-  processor cores where that is smaller. Every further chart joins the worker with the fewest
-  charts. Each chart keeps a data engine of its own inside its worker, the charts of a worker take
-  turns in slices of a few milliseconds, and a worker stops when its last chart is destroyed.
-  `configureWorker({ maxWorkers: n })` (or `setMaxWorkers(n)`) changes the limit for charts created
-  afterwards (`1` puts every chart on one thread, `Infinity` gives every chart its own);
-  `getMaxWorkers()` and `getWorkerConfig()` read it. Charts given the same worker URL, bundler
-  constructor (`?worker`), or factory share the workers it makes automatically. Pass
-  `worker: 'dedicated'` to isolate one chart on a thread of its own, or `createWorkerPool(...)` to
-  manage a separate bounded pool with optional `warmup()` pre-starting and `destroy()` cleanup.
-- **Frames.** One animation frame draws every chart that changed. All charts read from the layout
-  before any of them writes to the DOM, and an error in one chart does not stop the others. A chart
-  that a handler moves, as with [synced charts](events.md#synced-charts), is drawn in the same
-  animation frame as the chart that moved it.
-- **Size.** One `ResizeObserver` sizes the auto-sized charts. A chart fills the content box of its
-  container, so padding and borders on the container are fine. Creating a chart or changing its
-  options does not read the layout: the size is read once, in the first frame or when it is first
-  needed.
-- **Viewport.** A chart scrolled out of view keeps applying data but is not drawn until it comes
-  back into view. `whenIdle()` does not wait for that.
+- **Worker pool:** The first charts each receive a worker up to the pool limit (`min(4, hardwareConcurrency - 1)` by default). Additional charts are assigned to the worker with the fewest charts. Inside a shared worker, each chart runs its own engine instance in short time slices of a few milliseconds, and a worker terminates automatically when its last chart is destroyed.
+  - Call `configureWorker({ maxWorkers: n })` (or `setMaxWorkers(n)`) to change the cap for future charts (`1` shares one worker globally; `Infinity` gives every chart its own). Read the active settings with `getMaxWorkers()` and `getWorkerConfig()`.
+  - Charts configured with the same worker URL, bundler constructor (`?worker`), or factory automatically share workers.
+  - Pass `worker: 'dedicated'` to isolate a heavy chart on its own thread, or use `createWorkerPool(...)` for an independent pool with optional `warmup()` and `destroy()`.
+- **Animation frames:** A single `requestAnimationFrame` loop renders every dirty chart in two phases—all layout reads before all DOM writes—so charts never cause layout thrashing, and an error in one chart cannot break the others. Charts updated by an event handler (such as [synced charts](events.md#synced-charts)) paint in the exact same frame.
+- **Resizing:** One shared `ResizeObserver` tracks all auto-sized charts. Each chart fits its container's content box (so CSS padding and borders work cleanly) and defers its initial layout read until the first frame or first measurement.
+- **Off-screen pausing:** Charts scrolled out of the viewport continue applying incoming data in the background, but skip canvas drawing until they scroll back into view (`whenIdle()` does not block on off-screen charts).
 
-The numbers are in [docs/benchmarks/shared-resources.md](../benchmarks/shared-resources.md).
+See [docs/benchmarks/shared-resources.md](../benchmarks/shared-resources.md) for multi-chart measurements.

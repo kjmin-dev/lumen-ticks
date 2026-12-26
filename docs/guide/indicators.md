@@ -10,33 +10,22 @@ const bands = candles.addIndicator('bollinger', {
 	outputs: { middle: { color: '#ffa726', lineStyle: 'dashed' } },
 });
 const strength = candles.addIndicator('rsi');
-// Chains: an indicator of another indicator's output.
+// Chain an indicator onto another indicator's output.
 const smoothed = strength.output().addIndicator('sma', { params: { period: 9 } });
 
 fast.applyOptions({ params: { period: 21 } }); // recomputed in the background
-bands.output('upper').applyOptions({ color: '#42a5f5' }); // style only
-strength.output().lastValue(); // for a legend, NaN until computed
+bands.output('upper').applyOptions({ color: '#42a5f5' }); // style update only
+strength.output().lastValue(); // for a legend; NaN until computed
 smoothed.remove();
 ```
 
-Indicators run in the data engine: computed in the background after a load, a parameter change or
-a prepend (after a prepend only as far as the new history changes them), and incrementally on every
-tick, whose message carries the bar and the latest value of every indicator together. Their outputs are series on the main timeline, with levels of
-detail like any other, drawn on the price pane as lines (MACD's histogram as a histogram) and
-included in autoscale. While an indicator is being recomputed its old values stay on screen;
-`chart.whenIdle()` resolves once the new ones are drawn.
+Indicators run inside the data engine. They compute in the background after initial loads, parameter changes, or prepends (recomputing only as far forward as the prepended history affects them), and update incrementally on every tick alongside the latest bar in one patch.
 
-An input reads a column of the source by default (`close`, or `high`, `low`, `close` for ATR and
-Stochastic); pass `inputs: ['high']`, `inputs: [{ series: other, column: 'close' }]` or
-`inputs: [someIndicator.output()]` to read something else. The columns are `time`, `open`, `high`,
-`low`, `close`, `volume`, and three means of a bar's prices: `hl2` (high and low), `hlc3` (high, low
-and close) and `ohlc4` (all four), so `inputs: ['hlc3']` averages typical prices. On a line or
-histogram every price name reads its value. An input can also read trades or a book per bar,
-`inputs: [{ series: trades, column: 'count' }]`: see
-[indicators over marks](heatmap-scatter.md#indicators-over-marks).
+Indicator outputs behave like normal series on the main timeline: they get automatic levels of detail, render on the price pane as lines (except MACD's histogram), and participate in autoscale. While an indicator is recomputing, its previous values stay on screen; `await chart.whenIdle()` resolves once the updated values are painted.
 
-Missing bars and the warm-up read as gaps (NaN). Values are deterministic: incremental updates give
-the same bits as a full computation.
+By default, each indicator reads the expected columns from its source series (typically `close`, or `high`, `low`, `close` for ATR and Stochastic). Override inputs with `inputs: ['high']`, `inputs: [{ series: other, column: 'close' }]`, or `inputs: [someIndicator.output()]`. Supported bar columns are `time`, `open`, `high`, `low`, `close`, `volume`, and three bar averages: `hl2` (high + low), `hlc3` (typical price), and `ohlc4` (all four). On line or histogram series, any price column name reads the series value. You can also feed mark series into indicators—for example `inputs: [{ series: trades, column: 'count' }]`—see [Indicators over marks](heatmap-scatter.md#indicators-over-marks).
+
+Missing bars and warm-up periods produce `NaN` gaps. Incremental tick updates are bit-identical to a full recomputation.
 
 ## Built-in indicators
 
@@ -63,70 +52,37 @@ the same bits as a full computation.
 | `wpr`        | `high`, `low`, `close`                   | `period` 14                                   | `value`                       |
 | `roc`        | `close`                                  | `period` 9                                    | `value`                       |
 
-Exponential averages start from the simple average of their first `period` values, and RSI and ATR
-smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
-multiple of `anchor` milliseconds of UTC time, by default every UTC day, and never with 0. `offset`,
-also in milliseconds, moves the restarts: `{ offset: 23 * 3_600_000 }` for a trading day that opens
-at 23:00 UTC, or `{ anchor: 7 * 86_400_000, offset: 4 * 86_400_000 }` for weeks from Monday on (time 0
-was a Thursday). It is a fixed offset and does not follow daylight saving time: a session that opens
-at 17:00 in New York is at 22:00 UTC in winter and 21:00 in summer, so set it again when the clocks
-change, or for the dates in view.
+### Implementation notes
 
-**On-balance volume** adds the volume of a bar that closes above the one before and takes away that of
-one that closes below. It counts from the first bar loaded, which is 0, so prepending history moves
-the whole line; its shape is what counts.
+- **EMA, RSI, and ATR:** Exponential moving averages seed from the simple average of their first `period` values. RSI and ATR use Wilder smoothing (an EMA with weight `1 / period`).
+- **VWAP:** Resets every `anchor` milliseconds of UTC time (default: 1 UTC day; `0` disables resets). `offset` (in ms) shifts the reset point—for example, `{ offset: 23 * 3_600_000 }` for a 23:00 UTC session open, or `{ anchor: 7 * 86_400_000, offset: 4 * 86_400_000 }` for weekly resets starting Monday (since epoch 0 was a Thursday). Because `offset` is a fixed UTC shift rather than a time-zone rule, update it when daylight saving time changes if you track a local session (e.g., 17:00 New York is 22:00 UTC in winter and 21:00 UTC in summer).
+- **OBV (On-Balance Volume):** Adds volume on up closes and subtracts it on down closes, starting at `0` on the first loaded bar. Prepending older history shifts the absolute baseline while preserving the curve's shape.
+- **CCI:** Measures how far typical price sits from its SMA, divided by `0.015` times the window's mean absolute deviation. Produces `NaN` when the window is flat.
+- **ADX:** Smooths directional movement and true range over `period` bars, then smooths DX over `smoothing` bars using Wilder smoothing seeded from simple averages. Bars immediately following a gap are skipped because they have no prior bar to diff against.
+- **Supertrend:** Plots a trailing stop `multiplier` ATRs (Wilder, over `period` bars) from the bar midpoint, flipping sides when a bar closes past it. `up` is populated during uptrends and `down` during downtrends so each trend keeps its own color; their last-value axis labels are omitted because one of the two is always stale. The first bar starts in a downtrend.
+- **Parabolic SAR:** Starts in an uptrend if the second bar closes above the first, and stays outside the previous two bars. Because it plots as a continuous line across reversals, use `lineStyle: 'dotted'` for a traditional dotted appearance.
+- **Keltner channels:** Plot `multiplier` ATRs (over `atrPeriod` bars) above and below an EMA of the first input. Pass `inputs: ['hlc3']` to center the channel on typical price.
+- **MFI:** Ignores bars whose typical price equals the previous bar, and outputs `NaN` if every bar in the window is unchanged.
+- **Williams %R (`wpr`):** Ranges from `-100` (at the window's lowest low) to `0` (at its highest high).
+- **Rate of Change (`roc`):** Percentage difference between the current value and the value `period` bars earlier.
 
-**CCI** is the distance of the typical price from its simple average, divided by 0.015 times the mean
-absolute deviation of the window. It has no value where the window is flat.
+### Recomputation cost on historical edits
 
-**ADX** smooths the directional movements and the true range over `period` bars and their index over
-`smoothing`, all as Wilder did, with each average starting from the simple one. A bar after a gap has
-nothing to move from and is left out.
+Live ticks cost roughly the same across all indicators. When you correct an older bar, the engine only recomputes forward until the output converges:
 
-**Supertrend** is a stop `multiplier` average true ranges (Wilder's, over `period` bars) from the middle
-of the bar. It only moves with the trend, and changes sides when a bar closes beyond it. `up` has a
-value in a rising trend and `down` in a falling one, so each keeps its color; their last values are not
-labeled on the axis, since one of them is always an old one. The first bar counts as falling.
+- **Windowed and exponential indicators:** Windowed indicators stop after one window; exponential and Wilder-smoothed indicators (`ema`, `rsi`, `macd`, `atr`, `adx`, `keltner`) converge within a few thousand bars—typically well under 1 ms.
+- **Trend-following indicators (`supertrend`, `sar`):** Converge once the trend flips and the underlying averages settle. With an unusually large `multiplier` where the trend rarely flips, this can span the full history.
+- **Unbounded cumulative indicators (`obv`, `vwap` with `anchor: 0`):** Every bar depends on all earlier bars, so correcting old history, deleting the oldest bars, or prepending data recomputes the entire series in the background (about 10–20 ms for 1 million bars).
 
-**Parabolic SAR** starts with a rising trend when the second bar closes above the first, and never lies
-inside the two bars before. Its line crosses the price at every turn; `lineStyle: 'dotted'` comes
-closer to the usual row of dots.
+## Custom histogram series
 
-**Keltner channels** lie `multiplier` average true ranges (as `atr`, over `atrPeriod` bars) around the
-exponential average of their first input: `inputs: ['hlc3']` centers them on the typical price.
+You can also add a standalone histogram series for data like volume:
 
-**MFI** counts a bar whose typical price equals the one before for neither side, and has no value where
-a whole window is like that.
-
-**Williams %R** (`wpr`) runs from -100 at the lowest low of the window to 0 at its highest high.
-
-**Rate of change** is the difference to the value `period` bars back in percent of that value.
-
-### What a correction costs
-
-A tick costs about the same with every indicator. Correcting an older bar recomputes an indicator
-from there on until its values no longer depend on that bar:
-
-- With a window, that is at most the window later, and exponential and Wilder averages (`ema`,
-  `rsi`, `macd`, `atr`, `adx`, `keltner`) forget a bar within a few thousand. This takes well under a
-  millisecond for usual periods.
-- `supertrend` and `sar` forget it once the trend has turned and their averages have, which is as soon
-  on most data. With a `multiplier` so large that the trend hardly turns, it can take the whole
-  history.
-- `obv`, and `vwap` with `anchor: 0`, never forget a bar. Correcting one far back, removing the oldest
-  or prepending history recomputes them over the whole history, in the background: 10 to 20 ms for a
-  million bars.
-
-## Histograms of your own data
-
-A histogram series is also available for your own data, for example volume:
 `chart.addSeries('histogram', { color: '#26a69a', negativeColor: '#ef5350', base: 0 })`.
 
 ## Independent indicator panes
 
-Set a positive `paneWeight` on a named price scale to give its series a pane below the price chart.
-The main pane has weight 1 by default. Named panes follow the order of the `priceScales` options.
-This layout assigns half the height to price and a quarter each to RSI and volume.
+Give a named price scale a positive `paneWeight` to place its series in a separate pane below the main chart. The main pane defaults to weight `1`, and named panes appear in the order listed in `priceScales`. The example below gives half the height to price and a quarter each to RSI and volume:
 
 ```ts
 chart.applyOptions({
@@ -140,8 +96,4 @@ candles.addIndicator('rsi', { priceScaleId: 'oscillator' });
 const volume = chart.addSeries('histogram', { priceScaleId: 'volume' });
 ```
 
-Each pane fits its own price range. Pan, zoom and the vertical crosshair share the time axis.
-Dragging a visible price axis scales that pane. Adjust its height at runtime with
-`chart.priceScale('oscillator').applyOptions({ paneWeight: 0.75 })`. A weight of zero
-returns the series to the main pane as an overlay. Saving and restoring the chart options
-and series preserves the pane sizes and assignments.
+Each pane autoscales independently while sharing the time axis, pan/zoom, and vertical crosshair line. Dragging a pane's price axis scales only that pane. You can resize a pane at runtime with `chart.priceScale('oscillator').applyOptions({ paneWeight: 0.75 })`, or set `paneWeight: 0` to move its series back to the main pane as an overlay. Pane weights and assignments are preserved by `saveState` and `restoreState`.

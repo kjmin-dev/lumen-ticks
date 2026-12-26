@@ -9,7 +9,7 @@ const chart = createChart(element, {
 	watermark: { visible: true, text: 'BTCUSD · 1m' },
 });
 
-// Nested options merge: this changes one color and keeps everything else.
+// Nested options merge: this updates only textColor and leaves everything else intact.
 chart.applyOptions({ layout: { textColor: '#8a93a6' } });
 
 const candles = chart.addSeries('candlestick', {
@@ -20,30 +20,17 @@ const candles = chart.addSeries('candlestick', {
 const average = chart.addSeries('line', { color: '#f5b83d', lineType: 'step', lineStyle: 'dashed' });
 ```
 
-A theme sets only colors. Colors you set yourself take precedence and survive a theme change, so
-`applyOptions({ theme: 'dark' })` flips the chart while keeping, say, a custom grid color. The
-presets are exported as `themes` for building your own. Every option and its default is documented
-in `ChartOptions`, `PriceScaleOptions` and the options of each [series type](series-types.md).
+Themes only set colors. Any color you pass explicitly takes precedence and stays intact when you switch themes, so calling `applyOptions({ theme: 'dark' })` flips the chart without overwriting a custom grid color. The built-in presets are exported as `themes` if you want to extend them. See `ChartOptions`, `PriceScaleOptions`, and each [series type](series-types.md) for all available options and defaults.
 
-## Redrawing on ticks
+## Partial vs. full redraws on ticks
 
 ```ts
 const chart = createChart(element, { redraw: 'full' }); // default: 'auto'
 chart.applyOptions({ redraw: 'auto' });
 ```
 
-A frame drawn for new data alone, with the view, the price scales and every option as they were,
-redraws only the pixel columns the data changed (`redraw: 'auto'`). Where the browser rasterizes the
-canvas on the GPU, which is the default, the result is the full redraw's, pixel for pixel, dashed
-and dotted lines included.
+With `redraw: 'auto'` (the default), incoming ticks that do not pan, zoom, or change price scales only repaint the pixel columns affected by the new data. On GPU-rasterized canvases (the default in modern browsers), the output matches a full redraw pixel for pixel, including dashed and dotted lines.
 
-Set `redraw: 'full'` on pages whose canvases are rasterized in software: a browser without GPU
-rasterization (a blocklisted driver, a virtual machine, `--disable-gpu`), or a page that creates 2D
-contexts with `willReadFrequently`. A software rasterizer antialiases a line by its whole path, so
-there a frame that redraws some columns differs from a full redraw in a few antialiased pixels
-along the lines; the differences do not add up from frame to frame. With `full` every such frame
-draws the whole series layer,
-as a frame that pans or zooms does, at that cost: with 20 indicators over a million bars in view,
-about 4 ms of JavaScript a frame instead of 0.5 ms. The chart does not detect the rasterizer itself:
-nothing a page can ask tells how its 2D canvases are rasterized without reading one back, and reading
-a canvas back is what makes a browser rasterize it in software.
+Switch to `redraw: 'full'` if your pages render 2D canvases in software—for example, with a blocklisted GPU driver, inside a VM, with `--disable-gpu`, or when 2D contexts use `willReadFrequently`. Software rasterizers antialias lines across their entire path, so repainting only a few columns can produce slight antialiasing differences along line edges (though they do not accumulate over time). With `redraw: 'full'`, every tick repaints the full series layer instead, taking about 4 ms of JS per frame instead of 0.5 ms when drawing 20 indicators over a million bars.
+
+The chart cannot detect software rasterization automatically: browsers expose no API for it, and reading pixels back from a canvas to probe it would itself force the browser into software mode.

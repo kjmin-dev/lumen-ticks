@@ -1,10 +1,9 @@
 # Custom indicators
 
-A plugin is an ES module of indicator definitions. Its kernel runs inside the data engine, in the
-worker or on the main thread when the page blocks workers, so the module is loaded by URL:
+Custom indicators are loaded as standalone ES modules. Because the kernel runs inside the data engine (in a Web Worker, or on the main thread when workers are blocked), the module is loaded by URL:
 
 ```ts
-// my-indicators.js: a standalone module (no bare imports), served by the application
+// my-indicators.js: a standalone module (no bare imports), served by your app
 export default [
 	{
 		name: 'momentum',
@@ -15,8 +14,8 @@ export default [
 		stateSize: () => 0,
 		lookback: params => params[0],
 		warmup: params => params[0],
-		// Rows [offset, offset + length) of a column-major buffer (inputs, then outputs); the `carry`
-		// input rows before `offset` hold the rows before the slice.
+		// Computes rows [offset, offset + length) in a column-major buffer (inputs, then outputs).
+		// The `carry` rows immediately before `offset` contain prior input values.
 		kernel(buffer, offset, length, state, carry, params) {
 			const stride = buffer.length / 2;
 			for (let r = offset; r < offset + length; r++) {
@@ -32,14 +31,10 @@ await chart.registerIndicators(new URL('./my-indicators.js', import.meta.url));
 candles.addIndicator('momentum', { params: { period: 14 } });
 ```
 
-An indicator with the name of a built-in takes its place on that chart, so one of your own keeps
-working when a later version brings a built-in of the same name. Two modules cannot share a name.
+If a custom indicator uses the same name as a built-in indicator, the custom one wins on that chart. This ensures your indicator keeps working even if a future version of Lumen Ticks adds a built-in with that name. Two custom modules cannot register the same name on the same chart.
 
-The contract (`IndicatorKernel`, `IndicatorDefinition`) is documented in the types. A cumulative
-kernel (the default) keeps its running values in `state`, which is zeros on a fresh start; a
-`windowed` one must rebuild its state from the carry rows after a reset, which lets the engine
-recompute only the rows near a prepend. The page's content security policy must allow the module
-(`script-src`, and `blob:` for a module made from a Blob). Bundlers must leave it as a separate file
-with a stable URL, for example in `public/`; the engine's `import()` is marked to be ignored by
-Vite and webpack. To draw an output other than as a line or histogram, give it a custom renderer
-(see [Primitives and custom renderers](primitives.md)).
+See `IndicatorKernel` and `IndicatorDefinition` in the TypeScript types for the full contract:
+
+- **Cumulative vs. windowed kernels:** A cumulative kernel (the default) stores running values in `state`, which starts zero-initialized. A `windowed` kernel must rebuild its state from the `carry` rows after a reset, allowing the engine to recompute only the bars near a prepend.
+- **Bundling and CSP:** Serve the module as a standalone file at a stable URL (for example in `public/`), since the engine's dynamic `import()` is marked to bypass Vite and webpack bundling. Your page's Content Security Policy must allow loading it via `script-src` (plus `blob:` if you create the module from a `Blob`).
+- **Custom rendering:** To draw an indicator output as something other than a line or histogram, attach a custom renderer (see [Primitives and custom renderers](primitives.md)).

@@ -1,9 +1,9 @@
 # Events and coordinates
 
 ```ts
-// A legend: the bar under the crosshair, or the last one in view.
+// Build a live legend showing the hovered bar, or the last visible bar when idle.
 chart.subscribe('readout', event => {
-	const bar = event.values.get('btc'); // { open, high, low, close } of the series with id `btc`
+	const bar = event.values.get('btc'); // { open, high, low, close } for series id 'btc'
 	legend.textContent = bar && 'close' in bar ? `${formatTime(event.time)} ${bar.close}` : '';
 });
 
@@ -16,95 +16,64 @@ chart.timeScale().subscribe('visibleTimeRangeChange', range => {
 });
 ```
 
-## Crosshair and clicks
+## Crosshair and click events
 
-`crosshairMove` and `click` hand over a `ChartPointerEvent`:
+Both `crosshairMove` and `click` deliver a `ChartPointerEvent`:
 
-- `source`: what moved the crosshair: `pointer`, `keyboard` (the [navigator](accessibility.md)),
-  or `api` (`setCrosshairPosition` and `clearCrosshairPosition`). A click is always `pointer`.
-- `point`: CSS pixels from the pane's top left corner, or null once the crosshair is hidden.
-- `logical`: the bar index at `point.x`, also beyond the bars (null without bars).
-- `time`: the time of that bar in UTC milliseconds, or null outside the bars.
-- `values`: a `Map` from series id to what the series shows there: `{ open, high, low, close }` for
-  a candlestick or bar series, `{ value }` for the others. An indicator's outputs are there too,
-  as `<indicator id>.<output name>` (`indicator-1.value`, or `bands.upper` for Bollinger bands
-  added with `id: 'bands'`). A series without a value at that
-  bar is left out. Heatmap and scatter series are not: read them with `valueAt` and `pointAt` (below).
+- `source`: What moved the crosshair—`'pointer'`, `'keyboard'` (via the [keyboard navigator](accessibility.md)), or `'api'` (`setCrosshairPosition` / `clearCrosshairPosition`). Clicks always have `source: 'pointer'`.
+- `point`: CSS pixel coordinates from the pane's top-left corner, or `null` when the crosshair hides.
+- `logical`: Bar index at `point.x` (including positions past the data range), or `null` when the chart has no bars.
+- `time`: Timestamp of that bar in UTC milliseconds, or `null` outside the loaded bars.
+- `values`: A `Map` keyed by series ID—`{ open, high, low, close }` for candles/bars, `{ value }` for lines/areas/baselines/histograms. Indicator outputs appear as `<indicatorId>.<outputName>` (e.g. `indicator-1.value`, or `bands.upper` for a Bollinger Bands indicator with `id: 'bands'`). Series with no value at that bar are omitted. Heatmap and scatter series are read via `valueAt()` and `pointAt()` (see below).
 
-`crosshairMove` comes once per frame at most, after the frame was drawn: a hundred pointer moves
-between two frames give one event, for where the pointer ended. It comes only when the crosshair
-moved on screen, onto another bar, or appeared or was hidden; a frame for anything else gives none.
-`click` comes for a press and release of the primary button, or a tap, that stayed within a few
-pixels: a drag pans and is not a click. A press a drawing takes is not a click either: placing a
-point of a drawing tool, or selecting or moving a drawing.
+`crosshairMove` fires at most once per animation frame (after rendering) and only when the crosshair actually moves, changes bars, appears, or hides. If the pointer moves 100 times between frames, you get one event for its final position. `click` fires on a primary click or tap with minimal movement; drags, drawing placements, and drawing selections do not trigger `click`.
 
-The event is built only while someone listens. Without listeners a frame compares a few numbers
-and allocates nothing; with one, an event is a few small objects.
+Event objects are only built when at least one listener is attached—charts with no listeners allocate nothing.
 
-`time` and `values` come from the rows the chart drew. Zoomed out so far that bars merge into
-buckets (16 bars or more to a device pixel), they are those of the bucket under the crosshair: its first
-time, and its open, high, low and close (a line's value is the bucket's last). A bar far from the
-view, which the chart does not hold, has a `logical` but no `time` or `values`.
+`time` and `values` reflect the data actually rendered in that frame. When zoomed out into aggregated LOD buckets (16+ bars per device pixel), they report the hovered bucket's first timestamp and OHLC summary (or last value for lines). Bars outside the main thread's cached window report `logical` with `time: null` and empty `values`.
 
-## Values for a legend
+## Building a legend with `readout`
 
-`crosshairMove` tells of the crosshair only: it does not come when a tick changes the bar under a
-pointer that rests, nor while there is no crosshair. `readout` is for what a legend shows: the values
-under the crosshair, or without one those of the last bar in view. It comes once per frame at most,
-when they are others than before, and once in the next frame after subscribing. `crosshair` says
-which of the two it is, and `logical`, `time` and `values` are those of a `ChartPointerEvent`.
+`crosshairMove` only fires when the crosshair moves—not when live ticks update the hovered bar, and not when the pointer leaves the chart. Use `readout` for legends instead: it gives you the bar under the crosshair when active, or the last visible bar otherwise.
 
-## Placing the crosshair
+`readout` fires once on the next frame after subscribing, and then at most once per frame whenever the displayed values change. It includes `crosshair` (`boolean`) alongside `logical`, `time`, and `values`.
+
+## Positioning the crosshair via API
 
 ```ts
-chart.setCrosshairPosition(time, price); // price on the default scale; or null for no horizontal line
-chart.setCrosshairPosition(time, price, 'volume'); // on another price scale
+chart.setCrosshairPosition(time, price); // price on the default scale, or null for no horizontal line
+chart.setCrosshairPosition(time, price, 'volume'); // position horizontal line on another price scale
 chart.clearCrosshairPosition();
 ```
 
-The vertical line goes to the bar at or before `time`: the bar with that time, the bar before it
-for a time between two bars, the last bar for a later time; for a time before the first bar the
-crosshair is hidden. It stays on its bar and price while the view moves, and the pointer takes it
-over once it moves on the chart. The `crosshairMove` it causes has `source: 'api'`.
+The vertical crosshair snaps to the bar at or immediately before `time` (clamping to the last bar for future timestamps, and hiding the crosshair for timestamps before the first bar). It stays anchored to that bar and price as the chart pans or zooms until the user moves the pointer over the chart. Resulting `crosshairMove` events have `source: 'api'`.
 
-## Visible range
+## Visible range events
 
-`visibleLogicalRangeChange` and `visibleTimeRangeChange` on the time scale come once per frame at
-most, when the view moved: a pan, a zoom, a resize, a call such as `fitContent`, or a new bar while
-the chart follows the last one. They hand over the range, or null without bars.
+Subscribe to `visibleLogicalRangeChange` or `visibleTimeRangeChange` on `chart.timeScale()`. Both fire at most once per frame whenever the viewport moves (pan, zoom, resize, `fitContent()`, or live bars while auto-scrolling) and pass `null` if the chart has no bars.
 
 ```ts
 const timeScale = chart.timeScale();
-timeScale.getVisibleRange(); // { from, to } in UTC milliseconds, the times at the edges of the pane
+timeScale.getVisibleRange(); // { from, to } in UTC ms at the left and right edges of the pane
 timeScale.setVisibleRange({ from: Date.UTC(2024, 0, 1), to: Date.UTC(2024, 1, 1) });
 ```
 
-The time range is that of the edges of the pane: between bars and beyond the ends, times are placed
-as the timeline places them (see [drawings](drawings.md)), so `setVisibleRange(getVisibleRange())`
-shows the same view. `setVisibleRange` shows the times as soon as they can be placed: at once when
-the bars around them are held, otherwise once the data engine has placed them. `getVisibleRange`
-returns null without bars or with a single one, and where the rows at an edge are not held yet; the event then waits for
-them.
+`getVisibleRange()` returns the timestamps at the pane's left and right edges (interpolating between bars or projecting past the ends), so `setVisibleRange(getVisibleRange())` restores the exact same view. `setVisibleRange()` applies immediately when the target bars are in the main-thread window, or as soon as the data engine locates them. `getVisibleRange()` returns `null` when the chart has fewer than two bars or the edge bars have not arrived yet.
 
-## Coordinates
+## Coordinate conversions and mark hit testing
 
 ```ts
-timeScale.timeToCoordinate(time); // x of a time
+timeScale.timeToCoordinate(time); // x pixel for a timestamp
 timeScale.coordinateToTime(x);
-timeScale.logicalToCoordinate(logical); // x of a logical position: bar i is centered on i
+timeScale.logicalToCoordinate(logical); // x pixel for a logical index (bar i centers on i)
 timeScale.coordinateToLogical(x);
-series.priceToCoordinate(price); // y of a price on the series' scale
+series.priceToCoordinate(price); // y pixel for a price on this series' scale
 series.coordinateToPrice(y);
 ```
 
-Coordinates are CSS pixels from the pane's top left corner. The conversions map what is on screen,
-the view of the last frame, which is current in event handlers; right after a call that moves the
-view, they follow once the next frame has drawn it. They return null without bars and where there
-is no answer. A time far from the bars the chart holds is asked of the data engine, as for
-[primitives](primitives.md): `timeToCoordinate` returns null until the answer is in, a frame or two
-later.
+All coordinates are in CSS pixels relative to the pane's top-left corner and reflect the most recent rendered frame (meaning they are always up to date inside event handlers, and update on the next frame after programmatic pans/zooms). Conversions return `null` when there are no bars or the value cannot be mapped. If `timeToCoordinate(time)` queries a timestamp outside the cached window, it returns `null` while fetching the answer from the engine (available a frame or two later).
 
-For a readout of a heatmap at the crosshair:
+Reading a heatmap value at the crosshair:
 
 ```ts
 chart.subscribe('crosshairMove', event => {
@@ -115,7 +84,7 @@ chart.subscribe('crosshairMove', event => {
 });
 ```
 
-A scatter is read at the event's point as it is, in CSS pixels of the pane:
+Reading a scatter point at the crosshair:
 
 ```ts
 chart.subscribe('crosshairMove', event => {
@@ -125,28 +94,15 @@ chart.subscribe('crosshairMove', event => {
 });
 ```
 
-`pointAt` returns the point drawn at the device pixel under the position, as the last frame placed,
-sized and shaped it: of the points whose marks cover the pixel, the one drawn on top, the last in
-time order; null where none is drawn, and for a hidden series. It gives the point's `time`, `price`,
-`value` (null without one) and `size` (its own, or `pointSize`), `count`, the points a mark of a
-coarse level of detail stands for (1 for a point), and `density`, the points whose marks cover the
-pixel, the number a `colorBy: 'density'` series colors it by. It reads the rows the chart holds,
-whichever renderer drew them, and looks only at those whose center is within the widest mark of the
-pixel's column, found by a binary search in time: cheap enough for every pointer move.
+`pointAt(x, y)` returns the topmost scatter point covering the device pixel at `(x, y)` (matching the rendered shape and size across all backends), or `null` if none is hit or the series is hidden. The result contains `time`, `price`, `value` (`null` if unset), `size`, `count` (points aggregated in a coarse LOD cell, or `1` for an individual point), and `density` (number of points overlapping that pixel). It binary-searches only the marks near that pixel's column, making it fast enough to call on every pointer move.
 
-### Keep a readout cheap
+### Keeping custom readouts fast
 
-A readout follows the pointer in every frame, and what it does to the page can cost more than the
-chart's own frame:
+Because a legend updates on every frame as the pointer moves, expensive DOM updates can easily cost more than rendering the chart itself:
 
-- **Give it a size that does not depend on its text.** A legend that grows onto a second line, or a
-  toolbar that wraps, takes room from the chart below it: the chart is resized and draws everything
-  again, back and forth as the pointer moves. A fixed width and height, or `position: absolute` over
-  the chart, avoids that.
-- **Change text, not markup.** Keep the elements and set the `data` of their text nodes when the text
-  differs; `innerHTML` parses and styles new elements each time.
-- **Contain it.** With `contain: strict` (and a size of its own), a new text lays out the readout and
-  not the page around it.
+- **Fix its dimensions:** If a legend wraps onto a second line and pushes the chart down, the chart resizes and redraws repeatedly as you move the mouse. Give the readout a fixed width/height or position it with `position: absolute` over the chart.
+- **Update text nodes, not `innerHTML`:** Keep the DOM nodes mounted and update `textNode.data` (or `textContent`) only when text changes.
+- **Isolate layout with CSS:** Apply `contain: strict` alongside fixed dimensions so updating the readout never triggers layout outside it.
 
 ## Synced charts
 
@@ -155,7 +111,7 @@ const charts = [prices, volume];
 for (const chart of charts) {
 	const others = charts.filter(other => other !== chart);
 	chart.subscribe('crosshairMove', event => {
-		if (event.source === 'api') return; // the echo of a call below
+		if (event.source === 'api') return; // ignore echoes from setCrosshairPosition below
 		for (const other of others) {
 			if (event.time === null) other.clearCrosshairPosition();
 			else other.setCrosshairPosition(event.time, null);
@@ -167,15 +123,12 @@ for (const chart of charts) {
 }
 ```
 
-Synced charts are drawn in the same animation frame, so they never show different views. Setting a
-range a chart already shows draws nothing and causes no event (a change of less than a millionth of a
-bar or a microsecond does not count), so the ranges settle after one round. Charts with the same bars
-can sync `visibleLogicalRangeChange` and `setVisibleLogicalRange` instead.
+Synced charts render together inside the same animation frame, so they never drift out of sync visually. Setting a range that a chart already displays (within a millionth of a bar or a microsecond) is a no-op and emits no event, preventing feedback loops. If all charts share identical bar timestamps, you can sync `visibleLogicalRangeChange` and `setVisibleLogicalRange` instead.
 
-## Loading older history
+## Loading older history on scroll
 
 ```ts
-let first = 0; // logical position of the oldest bar: 0 after setData, lower with every prepend
+let first = 0; // logical index of the oldest bar (0 after setData, decreases on prepend)
 let oldest = bars.time[0];
 let loading = false;
 chart.timeScale().subscribe('visibleLogicalRangeChange', async range => {
@@ -191,5 +144,4 @@ chart.timeScale().subscribe('visibleLogicalRangeChange', async range => {
 });
 ```
 
-A prepend keeps the index of every bar there is, so the view does not jump. For history that the
-chart may let go and fetch again, give the series a [datafeed](datafeed.md) instead.
+`prepend()` preserves the logical index of every existing bar, so the viewport does not jump when older history arrives. If you also want the chart to evict old bars under a memory cap and refetch them automatically, attach a [datafeed](datafeed.md) instead.

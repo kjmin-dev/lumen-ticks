@@ -1,20 +1,20 @@
 ---
 title: Framework bindings
-description: Use Lumen Ticks with Vanilla TypeScript, React, Vue 3, Svelte 5, or SolidJS — reactive options, streaming ticks, event subscriptions, and SSR tips.
+description: Use Lumen Ticks with Vanilla TypeScript, React, Vue 3, Svelte 5, or Solid — reactive options, live ticks, chart events, and SSR setup.
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import InstallCommand from '../../components/InstallCommand.astro';
 
-Lumen Ticks keeps framework adapters intentionally thin: each adapter creates the chart on mount, forwards option changes to `applyOptions`, and calls `destroy()` on unmount.
+Each framework adapter does just three things: create the chart on mount, forward option changes to `applyOptions`, and call `destroy()` on unmount.
 
-**Data always goes through the `ChartApi`**, never through reactive framework props. Passing millions of bars through component props would force unnecessary diffing and allocations on every tick.
+**Pass market data through `ChartApi`, not through component props.** Keeping millions of bars out of reactive state avoids unnecessary diffing and allocations on every tick.
 
-Selecting a tab below also selects that framework across [Getting started](/getting-started/) and every [feature guide](/guides/themes/).
+Picking a tab below keeps that framework selected on [Getting started](/getting-started/) and every [guide](/guides/themes/).
 
-## Basic setup & reactive options
+## Basic setup and reactive options
 
-Pass display configuration (such as `theme`, `grid`, `crosshair`, `priceScales`, or `localization`) through the wrapper's `options` prop and load data through the `ChartApi` instance:
+Pass display options (`theme`, `grid`, `crosshair`, `priceScales`, `localization`) through the wrapper's `options` prop, and load series data through `ChartApi`:
 
 <Tabs syncKey="framework">
 <TabItem label="Vanilla">
@@ -144,9 +144,9 @@ export function PriceChart(props: { dark: boolean; bars: OhlcColumns }) {
 </TabItem>
 </Tabs>
 
-## Streaming live ticks & indicators
+## Streaming live ticks and indicators
 
-Keep the series handle outside component state and forward incoming ticks straight to `candles.update(tick)`. Your UI framework never re-renders on price ticks, while the data engine updates the bar and every indicator incrementally in one atomic patch:
+Keep the series handle outside component state and send incoming ticks straight to `candles.update(tick)`. Your UI framework never re-renders on ticks, while the engine updates the last bar and all indicators together in one patch:
 
 <Tabs syncKey="framework">
 <TabItem label="Vanilla">
@@ -297,7 +297,7 @@ export function LiveChart(props: { symbol: string; history: OhlcColumns }) {
 
 ## Subscribing to chart events
 
-Chart events such as `crosshairMove`, `click`, `error`, and `timeScale().subscribe('visibleTimeRangeChange', ...)` return an unsubscribe function. Wire them into reactive state to render custom legends, toolbars, or alerts:
+Subscriptions like `crosshairMove`, `click`, `error`, and `timeScale().subscribe('visibleTimeRangeChange', ...)` return an unsubscribe function. Connect them to component state to drive legends, toolbars, or alerts:
 
 <Tabs syncKey="framework">
 <TabItem label="Vanilla">
@@ -443,19 +443,18 @@ export function ChartWithLegend() {
 | Package               | Export        | Props / params                      | Chart access                               | Lifecycle                                  |
 | --------------------- | ------------- | ----------------------------------- | ------------------------------------------ | ------------------------------------------ |
 | `@lumen-ticks/core`   | `createChart` | `(container, options?)`             | Returned `ChartApi`                        | Manual `destroy()`                         |
-| `@lumen-ticks/core`   | `createChart` | `(container, options?)`             | Returned `ChartApi`                        | Manual `destroy()`                         |
 | `@lumen-ticks/react`  | `LumenChart`  | `options?`, `className?`, `style?`  | `ref` (`ChartApi \| null`)                 | `useEffect` mount / unmount (`StrictMode`) |
 | `@lumen-ticks/vue`    | `LumenChart`  | `options?` (plus fallthrough attrs) | Template ref `{ chart: ChartApi \| null }` | `onMounted` / `onBeforeUnmount`            |
 | `@lumen-ticks/svelte` | `lumenChart`  | `{ options?, onReady? }`            | `onReady(chart)` callback                  | Svelte action `update` / `destroy`         |
 | `@lumen-ticks/solid`  | `LumenChart`  | `options?`, `class?`, `onReady?`    | `onReady(chart)` callback                  | `onMount` / `onCleanup` (client-side only) |
 
-Every framework package also re-exports `ChartApi`, `ChartOptions`, `DeepPartial`, the worker configuration helpers (`configureWorker`, `createWorkerPool`, `getWorkerConfig`, `setMaxWorkers`, `getMaxWorkers`), and a standalone `./worker` subpath entry. Lower-level types such as `PanePrimitive` or `OhlcColumns` can be imported from `@lumen-ticks/core` (or `lumen-ticks`).
+Every framework package also re-exports `ChartApi`, `ChartOptions`, `DeepPartial`, the worker helpers (`configureWorker`, `createWorkerPool`, `getWorkerConfig`, `setMaxWorkers`, `getMaxWorkers`), and a standalone `./worker` entry. Lower-level types such as `PanePrimitive` or `OhlcColumns` come from `@lumen-ticks/core`.
 
-## Adapter tips & SSR
+## Adapter tips and SSR
 
 <Aside type="tip" title="React refs and memoized options">
-	Use a state callback ref (`const [chart, setChart] = useState<ChartApi | null>(null)` with `<LumenChart ref={setChart} />`) when attaching series or listeners inside `useEffect`. A plain `useRef` is great for reading `chartRef.current` inside click handlers, but updating `ref.current` after mount does not trigger a parent `useEffect`. Also memoize dynamic `options` with `useMemo` (or define static options outside the component) so unrelated renders do not call `applyOptions`.
+	Use a state callback ref (`const [chart, setChart] = useState<ChartApi | null>(null)` with `<LumenChart ref={setChart} />`) when adding series or listeners in `useEffect`. A plain `useRef` works well for reading `chartRef.current` inside event handlers, but setting `ref.current` after mount does not re-run a parent `useEffect`. Memoize dynamic `options` with `useMemo` (or define static options outside the component) so unrelated renders do not call `applyOptions`.
 </Aside>
 
-- **Server-side rendering (SSR)**: Canvases and `ResizeObserver` run in the browser. Mark React components with `'use client'` in Next.js App Router, wrap Vue charts in `<ClientOnly>` in Nuxt, mount Svelte actions on the client in SvelteKit (Svelte actions only execute in the browser), and wrap `@lumen-ticks/solid` with `clientOnly()` in SolidStart because it calls `document.createElement('div')` during component setup.
-- **Sizing**: Give the chart element an explicit CSS height (`style={{ height: 420 }}`, `style="height: 420px"`, or a CSS class with `height` for Solid). `autoSize` is enabled by default and shares one `ResizeObserver` across all charts on the page.
+- **Server-side rendering (SSR)**: Canvases and `ResizeObserver` only exist in the browser. Add `'use client'` in Next.js App Router, wrap Vue charts in `<ClientOnly>` in Nuxt, and wrap `@lumen-ticks/solid` with `clientOnly()` in SolidStart (it calls `document.createElement('div')` during setup). Svelte actions already run only in the browser.
+- **Sizing**: Give the chart container an explicit CSS height (`style={{ height: 420 }}`, `style="height: 420px"`, or a CSS class with `height` for Solid). `autoSize` is on by default and shares one `ResizeObserver` across all charts on the page.

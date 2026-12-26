@@ -1,6 +1,6 @@
 # Primitives and custom renderers
 
-The built-in drawings are pane primitives; your own code can draw the same way.
+Built-in drawings are implemented as pane primitives. You can use the same API to draw custom shapes, zones, or overlays directly on the chart's canvas layers.
 
 ```ts
 import {
@@ -14,7 +14,7 @@ import {
 } from '@lumen-ticks/core';
 
 class SessionBox implements PanePrimitive {
-	readonly zOrder = 'bottom'; // under the series; 'normal' (default) with the drawings; 'top' over all
+	readonly zOrder = 'bottom'; // 'bottom' (behind series), 'normal' (default, with drawings), or 'top'
 	private left = 0;
 	private right = 0;
 
@@ -23,7 +23,7 @@ class SessionBox implements PanePrimitive {
 		private to: number,
 	) {}
 
-	// Called when the view or the primitive changed (`host.requestUpdate()`), not every frame.
+	// Runs only when the view changes or you call `host.requestUpdate()`, not on every frame.
 	update(view: PaneView, bounds: PrimitiveBounds) {
 		this.left = view.logicalToX(view.timeToLogical(this.from));
 		this.right = view.logicalToX(view.timeToLogical(this.to));
@@ -43,7 +43,7 @@ class SessionBox implements PanePrimitive {
 
 chart.attachPrimitive(new SessionBox(open, close)); // or series.attachPrimitive(...)
 
-// Draw a series or an indicator output with your own code instead of its built-in style.
+// Replace the built-in drawing code for any series or indicator output.
 rsi.output().setRenderer({
 	draw({ context }: DrawTarget, items: SeriesItems) {
 		for (let i = 0; i < items.count; i++) {
@@ -53,24 +53,22 @@ rsi.output().setRenderer({
 });
 ```
 
-A primitive gets the chart's conversions (`logicalToX`, `timeToLogical`, `priceToY`, ...) through
-the `PaneView` it is drawn with, declares its layer, and may answer hit tests, which highlight it on
-hover (`drawHighlight`). The chart calls `update` only when the view or the primitive changed, and
-draws a layer only when something in it changed, so `update` and `draw` should not allocate.
+A primitive converts times and prices to coordinates through `PaneView` (`logicalToX`, `timeToLogical`, `priceToY`, etc.), chooses its `zOrder` layer, and can optionally implement `hitTest` and `drawHighlight` for hover feedback. Because `update` and `draw` run on the render path, avoid allocating objects inside them.
 
-A primitive leaves the price scale to the series unless it has an `autoscale` method. One that has
-is asked, in every frame that computes price ranges, which prices to keep in view:
+## Participating in autoscale
+
+Primitives do not affect price-scale autoscale unless they implement an `autoscale` method. When present, the chart calls it on every range-computing frame to collect prices that should stay visible:
 
 ```ts
 import type { AutoscaleRange, PaneView } from '@lumen-ticks/core';
 
 class Band implements PanePrimitive {
-	// ... `draw`, and `update` as above.
+	// ... `draw` and `update` as above.
 
-	// `range.from` and `range.to` are the logical positions at the edges of the pane.
+	// `range.from` and `range.to` are the logical bar positions at the left and right edges.
 	autoscale(range: AutoscaleRange, view: PaneView): boolean {
 		if (view.timeToLogical(this.to) < range.from || view.timeToLogical(this.from) > range.to) {
-			return false; // out of view: nothing to keep
+			return false; // out of view
 		}
 		range.low = this.low;
 		range.high = this.high;
@@ -79,22 +77,11 @@ class Band implements PanePrimitive {
 }
 ```
 
-- **When.** In frames that compute price ranges (a pan, a zoom, new data, a changed option), not
-  for pointer moves, and before `update`: the scale does not have its range of that frame yet, so
-  of `view` only the time conversions are current. It must not allocate. When the answer changes
-  for another reason than the view, call `host.requestUpdate()`.
-- **What it joins.** The price scale of the primitive: the main one for `chart.attachPrimitive`,
-  the series' for `series.attachPrimitive`. Prices are prices, on any scale mode: the chart turns
-  them into the scale's values (a price a logarithmic scale cannot show is left out).
-- **Precedence.** The range fitted is the lowest low and the highest high of the visible series and
-  of the primitives that answered, and the scale's `scaleMargins` go around all of it. Only a scale
-  that autoscales takes it (`autoScale: false`, or a range set by hand, wins), and only one with a
-  visible series: a primitive alone gives a scale no range.
-- **Cost.** Only the primitives with the method are asked, one call each per such frame; a chart
-  without one pays a length check. The built-in drawings opt in with their `autoscale` option
-  ([drawings](drawings.md)).
+- **Timing:** `autoscale` runs before `update` on frames that recompute price ranges (pan, zoom, new data, or option changes), never on pointer moves. Because the price range is not finalized yet, only time conversions on `view` are valid inside `autoscale`. Avoid allocations, and call `host.requestUpdate()` if your bounds change independently of the viewport.
+- **Target scale:** Primitives attached via `chart.attachPrimitive` join the default price scale; those attached via `series.attachPrimitive` join that series' scale. Return raw prices—the chart automatically maps them for logarithmic, percentage, or indexed scales (dropping non-positive prices in log mode).
+- **Precedence:** The scale fits the combined min/max of visible series and responding primitives, then applies `scaleMargins`. Manual scales (`autoScale: false` or `setVisibleRange`) and scales with no visible series ignore primitive autoscale.
+- **Overhead:** Only primitives that define `autoscale` are called; charts without them pay a single array length check. Built-in drawings use this same mechanism when `autoscale: true` is set (see [Drawings](drawings.md)).
 
-A tick normally redraws only the device columns it changed on the series layer (the last bar's, in
-most frames). The chart cannot tell what a `bottom` primitive or a custom renderer draws there, so
-with either of them every tick redraws the whole layer, as does a chart whose drawings share the
-series layer near the canvas budget.
+## Effect on partial tick redraws
+
+Normally, live ticks only repaint the changed pixel columns on the series layer (`redraw: 'auto'`). Because the chart cannot know which pixels a `bottom` primitive or a custom series renderer touches, using either causes ticks to repaint the full series layer (the same happens when drawings share the series layer near the canvas memory budget).

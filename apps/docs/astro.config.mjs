@@ -20,7 +20,7 @@ export default defineConfig({
 		starlight({
 			title: 'Lumen Ticks',
 			description:
-				'High-performance financial charting engine for the web: constant-time ticks, millions of bars in a worker, built-in and custom indicators, GPU heatmaps and scatter series, and thin framework bindings.',
+				'Fast financial charts for the web: millions of bars in a worker, live ticks, built-in and custom indicators, GPU heatmaps and scatter plots, and lightweight framework bindings.',
 			favicon: '/favicon.svg',
 			logo: {
 				src: './src/assets/logo.svg',
@@ -38,7 +38,7 @@ export default defineConfig({
 				starlightLlmsTxt({
 					projectName: 'Lumen Ticks',
 					description:
-						'Lumen Ticks is a high-performance financial charting engine for the web. History and indicators run in a worker-backed columnar engine with automatic level of detail, while the main thread renders candlesticks, lines, histograms, GPU heatmaps and scatter series, drawings, primitives, multiple price axes, time zones and trading sessions, with thin bindings for React, Vue, Svelte and Solid.',
+						'Lumen Ticks is a fast financial charting library for the web. History and indicators run in a Web Worker columnar engine with automatic level of detail, while the main thread renders candlesticks, lines, histograms, GPU heatmaps and scatter plots, drawings, primitives, multiple price axes, time zones, and trading sessions, with adapters for React, Vue, Svelte, and Solid.',
 					// The Korean pages translate the English entry pages; one language is enough for a model.
 					exclude: ['ko', 'ko/**'],
 					customSelectors: {

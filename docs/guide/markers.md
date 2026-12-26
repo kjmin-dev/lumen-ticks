@@ -8,27 +8,22 @@ candles.setMarkers([
 ]);
 
 const stop = candles.createPriceLine({ price: 98.5, color: '#ef5350', title: 'Stop' });
-stop.applyOptions({ price: 99 }); // moves it
+stop.applyOptions({ price: 99 }); // move the line
 stop.remove();
 ```
 
 ## Markers
 
-A marker sits `above` or `below` a bar, or `at` a price of it, and has one of four shapes:
-`arrowUp`, `arrowDown`, `circle` and `square`. `setMarkers` replaces the markers of the series, and
-an empty array removes them. A marker that cannot be placed (no time, or no price for one `at` a
-price) makes it throw, and the markers stay as they were.
+Markers sit `above` a bar, `below` a bar, or `at` an exact price, using one of four shapes: `arrowUp`, `arrowDown`, `circle`, or `square`. Calling `setMarkers` replaces all markers on that series; pass an empty array to clear them. Invalid markers (such as a missing `time`, or `position: 'at'` without a `price`) throw an error and leave existing markers unchanged.
 
-- A marker whose time lies between two bars is on the one before; after the last bar, on the last.
-  One before the first bar is not drawn.
-- Several markers on one side of a bar are stacked, in the order given, up to eight.
-- Zoomed out, a marker that would cover the one before it is left out, and so is a text that would
-  run into another.
-- They follow their bars: a tick that lifts the high of the last bar lifts the marker above it.
+- **Timestamp alignment:** A marker timestamp between two bars snaps to the earlier bar; a timestamp after the last bar snaps to the last bar. Markers before the first bar are not drawn.
+- **Stacking:** Multiple markers on the same side of a bar stack vertically in array order (up to 8 per side).
+- **Overlap culling:** When zoomed out, overlapping markers and colliding text labels are automatically skipped.
+- **Live updates:** Markers track their bar—if a live tick raises the last bar's high, any marker above it moves up automatically.
 
-A frame looks at the markers in view only, so many thousands are fine.
+Rendering only inspects markers in the visible time range, so holding thousands of markers is fast.
 
-To find the marker under the pointer, ask with the point of an event:
+To detect clicks on a marker, pass the pointer coordinates from a `click` event to `markerAt`:
 
 ```ts
 chart.subscribe('click', event => {
@@ -39,11 +34,6 @@ chart.subscribe('click', event => {
 
 ## Price lines
 
-A price line is a horizontal line at a price of a series, with a label on the price axis and an
-optional `title` at the end of the line. It takes the color of the series unless it has its own.
-With `autoscale: true` the scale keeps the price in view.
+A price line draws a horizontal line at a fixed price on a series, with a price-axis label and an optional `title` at the edge. It defaults to the series color unless overridden. Pass `autoscale: true` to include the line's price in the price scale's autoscale range.
 
-Markers and price lines belong to their series: they are hidden with it, follow it to another price
-scale, and go when it is removed. They are not part of [saved state](save-restore.md), as they
-usually come from the application's own data. For a line people can draw and drag, use the
-`horizontalLine` of the [drawings](drawings.md).
+Markers and price lines belong to their series: they hide when the series hides, move with it if its `priceScaleId` changes, and are removed when the series is removed. Because they usually represent app-driven data (trades, open orders, alerts), they are not included in [saved state](save-restore.md). For user-editable horizontal lines that persist with drawings, use `horizontalLine` in [Drawings](drawings.md).

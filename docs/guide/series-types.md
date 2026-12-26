@@ -2,10 +2,10 @@
 
 ```ts
 const bars = chart.addSeries('bar', { id: 'price', openVisible: true });
-bars.setData(ohlc); // as for candles: time, open, high, low, close
+bars.setData(ohlc); // time, open, high, low, close
 
 const equity = chart.addSeries('area', { color: '#2962ff', topColor: '#2962ff66', bottomColor: '#2962ff00' });
-equity.setData(points); // as for a line: time, value
+equity.setData(points); // time, value
 
 const profit = chart.addSeries('baseline', { baseValue: 10_000 });
 profit.setData(points);
@@ -14,37 +14,29 @@ const volume = chart.addSeries('histogram', {
 	priceScaleId: 'volume',
 	color: 'rgba(38, 166, 154, 0.5)',
 	negativeColor: 'rgba(239, 83, 80, 0.5)',
-	directionOf: 'price', // the id of the series whose bars tell the color
+	directionOf: 'price', // ID of the OHLC series whose up/down direction colors the bars
 });
 ```
 
-| Type          | Data                      | Drawn as                                                                     |
-| ------------- | ------------------------- | ---------------------------------------------------------------------------- |
-| `candlestick` | open, high, low and close | Candles, with a border or hollow if you like                                 |
-| `bar`         | open, high, low and close | A stem from high to low, a tick left at the open and one right at the close  |
-| `line`        | a value                   | A line, straight or in steps, solid, dashed or dotted                        |
-| `area`        | a value                   | A line with the area below it filled, down to the edge of its pane           |
-| `baseline`    | a value                   | A line around `baseValue`, in other colors above it than below, with an area |
-| `histogram`   | a value                   | Bars from `base`                                                             |
+| Type          | Input data             | Appearance                                                                |
+| ------------- | ---------------------- | ------------------------------------------------------------------------- |
+| `candlestick` | open, high, low, close | Solid or hollow candles with optional borders                             |
+| `bar`         | open, high, low, close | High–low vertical stem with a left tick for open and right tick for close |
+| `line`        | single value           | Straight or stepped line; solid, dashed, or dotted                        |
+| `area`        | single value           | Line with a vertical gradient fill down to the bottom of the pane         |
+| `baseline`    | single value           | Line and fill split above and below `baseValue` with distinct colors      |
+| `histogram`   | single value           | Vertical bars extending from `base`                                       |
 
-`area` and `baseline` take every option of a line (`lineWidth`, `lineStyle`, `lineType`, the marker
-at the crosshair). The options and their defaults are listed under
-`BarOptions`, `AreaOptions`, `BaselineOptions` and the others.
+`area` and `baseline` accept all line styling options (`lineWidth`, `lineStyle`, `lineType`, and crosshair marker settings). See `BarOptions`, `AreaOptions`, `BaselineOptions`, and the [Options reference](/reference/options/) for defaults.
 
-## Colors of an area
+## Area fill gradients
 
-The fill fades from `topColor` at the top of the pane to `bottomColor` at its bottom. It is laid over
-the pane, not over the values, so a new high does not recolor the rest of the area.
+The area fill fades from `topColor` at the top of the pane to `bottomColor` at the bottom. Because the gradient is anchored to the pane rather than the data range, new highs do not shift the color of existing bars.
 
-## The base of a baseline
+## Baseline behavior
 
-`baseValue` is not kept in view: a price range away from it shows one side only. On a logarithmic
-scale, a base of zero or less lies below every price, so all of the series counts as above it.
+`baseValue` does not force the price scale to stay anchored to it—if the visible range moves entirely above or below `baseValue`, only that side is shown. On a logarithmic scale, any `baseValue <= 0` sits below all positive prices, so the entire series renders in the upper colors.
 
-## A volume in the colors of the bars
+## Coloring volume by bar direction
 
-`directionOf` names a candlestick or bar series on the chart. The histogram takes `color` where that
-series closed at or above its open, and `negativeColor` where it closed below; its value label
-follows the last bar. While that series is hidden, or is not on the chart, the histogram is colored
-by the side of its `base` as without the option. Zoomed out, a bucket of bars has the direction of
-its open and close.
+Set `directionOf` on a histogram to the `id` of a candlestick or bar series on the same chart. Each histogram bar uses `color` when the referenced bar closes at or above its open, and `negativeColor` when it closes below; its last-value label matches the latest bar. If the referenced series is hidden or removed, the histogram falls back to coloring bars relative to `base`. When zoomed out into aggregated buckets, each bucket uses its overall open-to-close direction.
