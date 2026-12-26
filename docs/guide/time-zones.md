@@ -50,5 +50,6 @@ least 6 CSS pixels wide. Without hours there is no schedule: the market never cl
 locale, or a malformed schedule, throws a `RangeError` and changes nothing.
 
 `localization.locale` takes month names, dates and the clock from a locale (each distinct label is
-formatted once); `tickMarkFormatter(time, kind, wall)` and `timeFormatter(time, wall)` replace the
+formatted once). Dates are Gregorian, in the language and digits of the locale, also where it has a
+calendar with other months (`fa-IR`); `tickMarkFormatter(time, kind, wall)` and `timeFormatter(time, wall)` replace the
 built-in labels, where `wall` is the wall-clock time to read with `getUTC*`.

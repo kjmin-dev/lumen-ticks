@@ -450,6 +450,19 @@ describe('TimeFormat', () => {
 		expect(() => new TimeFormat('not a locale!', null, null)).toThrow(RangeError);
 	});
 
+	it('shows Gregorian dates in the words and digits of a locale with another calendar', () => {
+		const day = Date.UTC(2024, 8, 10);
+		const persian = new TimeFormat('fa-IR', null, null);
+		// The 20th of Shahrivar in the Persian calendar.
+		expect(persian.label(0, day, WEIGHT_DAY, false)).toBe('۱۰');
+		expect(persian.label(0, day, WEIGHT_MONTH, false)).toBe('سپتامبر');
+		expect(persian.crosshair(0, day)).toContain('۲۰۲۴');
+		// The Thai calendar has the same days and months, and years of its own.
+		const thai = new TimeFormat('th-TH', null, null);
+		expect(thai.label(0, day, WEIGHT_DAY, false)).toBe('10');
+		expect(thai.crosshair(0, day)).toContain('2567');
+	});
+
 	it('hands labels to the application formatters, falling back on null', () => {
 		const calls: [number, string, number][] = [];
 		const format = new TimeFormat(
