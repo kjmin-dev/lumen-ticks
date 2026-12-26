@@ -7,9 +7,12 @@ import {
 	DRAWING_STATE_VERSION,
 	type Datafeed,
 	type DrawingInput,
+	type IndicatorInfo,
 	type SeriesRenderer,
+	type SeriesState,
 } from '@lumen-ticks/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { planRestore } from '../src/state';
 import { MINUTE, TestChart, candles } from './drawing-helpers';
 
 const charts: TestChart[] = [];
@@ -690,6 +693,71 @@ describe('chart state', () => {
 			expect(t.chart.drawings().list()).toEqual([drawing]);
 			expect(events).toEqual([]);
 			expect(t.frames.length).toBe(frames);
+		});
+
+		it.each(['constructor', '__proto__', 'toString'])(
+			'takes "%s" as the id of a price scale like any other',
+			async id => {
+				const t = testChart();
+				t.chart.addSeries('candlestick', { id: 'main' }).setData(candles(1000));
+				await t.settle();
+				const state = stored(t.chart.saveState());
+				const main = state.series![0] as SeriesState;
+				state.series!.push({ ...main, id: 'other', options: { ...main.options, priceScaleId: id } });
+				state.drawings = [
+					{ ...t.chart.drawings().add(DRAWINGS[0]!).toJSON(), id: 'elsewhere', priceScaleId: id },
+					{ ...t.chart.drawings().get('trend')!.toJSON(), id: 'here' },
+				];
+				t.chart.restoreState(state);
+				seriesById(t.chart, 'other').setData(candles(1000));
+				t.chart.timeScale().setVisibleLogicalRange({ from: 900, to: 999 });
+				t.clearCalls();
+				await t.settle();
+				expect(t.pane.length).toBeGreaterThan(0);
+				expect(
+					t.chart
+						.drawings()
+						.list()
+						.map(drawing => drawing.id),
+				).toEqual(['elsewhere', 'here']);
+				expect(t.chart.priceScale(id).getVisibleRange()).toEqual(t.chart.priceScale().getVisibleRange());
+				expect(t.chart.priceScale(id).options().visible).toBe(false);
+				expect(stored(t.chart.saveState()).series!.map(series => series.options.priceScaleId)).toEqual(['default', id]);
+			},
+		);
+
+		it('keeps the price scales of a state that also has a key named __proto__', () => {
+			const t = testChart();
+			const scales = '{"__proto__":{"visible":true},"rsi":{"visible":true}}';
+			t.chart.restoreState(
+				JSON.parse(`{"version":1,"options":{"__proto__":{"theme":"dark"},"priceScales":${scales}}}`),
+			);
+			expect(Object.keys(t.chart.options().priceScales)).toEqual(['rsi']);
+			expect(t.chart.options().theme).toBe('light');
+			t.chart.applyOptions(JSON.parse(`{"priceScales":${scales.replace('rsi', 'cmp')}}`));
+			expect(Object.keys(t.chart.options().priceScales)).toEqual(['rsi', 'cmp']);
+			expect(({} as { visible?: boolean }).visible).toBeUndefined();
+		});
+
+		it('reads the parameters and outputs of an indicator by name only where the state sets them', () => {
+			const info = {
+				name: 'odd',
+				params: [{ name: 'constructor', default: 3 }],
+				inputs: ['close'],
+				outputs: [{ name: 'valueOf' }],
+			} as unknown as IndicatorInfo;
+			const plan = planRestore(
+				{ version: 1, indicators: [{ id: 'a', name: 'odd', source: { series: 'main' }, params: {}, outputs: {} }] },
+				undefined,
+				{
+					definition: () => info,
+					seriesIds: () => ['main'],
+					markKinds: () => new Map(),
+					outputDefaults: () => ({ color: '#123456' }) as never,
+				},
+			);
+			expect(Object.entries(plan.indicators![0]!.params)).toEqual([['constructor', 3]]);
+			expect(Object.entries(plan.indicators![0]!.outputs)).toEqual([['valueOf', { color: '#123456' }]]);
 		});
 
 		it('refuses a part that is no part of a state', async () => {

@@ -1,4 +1,10 @@
-import { type DrawingApi, type DrawingState, type SeriesApi, setCanvasBudget } from '@lumen-ticks/core';
+import {
+	type DrawingApi,
+	type DrawingState,
+	type DrawingType,
+	type SeriesApi,
+	setCanvasBudget,
+} from '@lumen-ticks/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Drawing } from '../src/drawings/drawing';
 import { MINUTE, TestChart, candles } from './drawing-helpers';
@@ -316,6 +322,13 @@ describe('drawings on a chart', () => {
 			const restored = drawings.add(state[0]!);
 			await t.settle();
 			expect(logical(restored)).toEqual(shown);
+		});
+
+		it.each(['circle', 'constructor'])('refuses a tool it does not have: %s', type => {
+			const drawings = t.chart.drawings();
+			expect(() => drawings.startTool(type as DrawingType)).toThrow(`unknown drawing type "${type}"`);
+			expect(() => drawings.add({ type: type as DrawingType, points: [] })).toThrow(`unknown drawing type "${type}"`);
+			expect(drawings.activeTool()).toBeNull();
 		});
 
 		it('cancels a drawing being created with Escape', async () => {

@@ -395,10 +395,12 @@ export class PriceAxes {
 	public get(id: string): PriceAxis {
 		let axis = this._byId.get(id);
 		if (axis === undefined) {
+			const declared = this._settings.options.priceScales;
 			axis = new PriceAxis(
 				id,
 				this._host,
-				this._settings.options.priceScales[id] ?? overlayScaleOptions(this._settings.theme()),
+				// Ids are the application's: every object has a `constructor` without listing one.
+				Object.hasOwn(declared, id) ? declared[id]! : overlayScaleOptions(this._settings.theme()),
 				this,
 			);
 			axis.scale.setHeight(this._layout.mainPaneHeight);

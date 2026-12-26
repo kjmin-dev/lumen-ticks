@@ -59,6 +59,15 @@ describe('mergeOptions', () => {
 		expect((merged.layout as { textColor: string }).textColor).toBe('#111111');
 	});
 
+	it('takes keys as they are named, and none for the prototype', () => {
+		const merged = mergeOptions({}, JSON.parse('{"a":{"constructor":{"b":1},"__proto__":{"c":1}}}') as object) as {
+			a: Record<string, unknown>;
+		};
+		expect(Object.entries(merged.a)).toEqual([['constructor', { b: 1 }]]);
+		expect(Object.getPrototypeOf(merged.a)).toBe(Object.prototype);
+		expect(resolveOptions({ constructor: 1 } as never, false)).toEqual(resolveOptions({}, false));
+	});
+
 	it('keeps functions, constructors, URLs and worker pools intact without flattening them', () => {
 		class BundlerWorker extends FakeWorker {}
 		const ctor = BundlerWorker as unknown as WorkerConstructor;

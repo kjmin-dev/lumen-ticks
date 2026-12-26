@@ -270,7 +270,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	}
 
 	public startTool(type: DrawingType, options?: Partial<DrawingOptions>): void {
-		if (POINT_COUNTS[type] === undefined) {
+		if (!Object.hasOwn(POINT_COUNTS, type)) {
 			throw new Error(`lumen-ticks: unknown drawing type "${String(type)}"`);
 		}
 		this.cancelTool();

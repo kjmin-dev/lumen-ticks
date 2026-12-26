@@ -180,7 +180,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		version?: number;
 	}): Required<Omit<DrawingState, 'version'>> {
 		const count = POINT_COUNTS[input.type];
-		if (count === undefined) {
+		if (!Object.hasOwn(POINT_COUNTS, input.type)) {
 			throw new Error(`lumen-ticks: unknown drawing type "${String(input.type)}"`);
 		}
 		if (input.version !== undefined && input.version !== DRAWING_STATE_VERSION) {

@@ -362,7 +362,8 @@ export function chartStateOptions(input: unknown, strict: boolean): ChartStateOp
 	if (isPlain(scales)) {
 		const kept: Plain = {};
 		for (const id of Object.keys(scales)) {
-			if (id !== DEFAULT_PRICE_SCALE_ID && scales[id] !== undefined) {
+			// `__proto__` would replace the prototype of the scales, and lose them all.
+			if (id !== DEFAULT_PRICE_SCALE_ID && id !== '__proto__' && scales[id] !== undefined) {
 				kept[id] = conform(
 					scales[id],
 					BASE_OPTIONS.priceScale as unknown as Plain,
@@ -487,9 +488,11 @@ function planIndicators(value: unknown, seriesIds: ReadonlySet<string>, context:
 		if (!isPlain(given)) {
 			fail(`${path}.params`, 'must be an object');
 		}
-		const params: Record<string, number> = {};
+		// Without a prototype, so a parameter the state leaves out is missing whatever its name is.
+		const params = Object.create(null) as Record<string, number>;
 		for (const param of info.params) {
-			const number = given[param.name];
+			// Names are those of the definition: `given` has a `constructor` it does not set.
+			const number = Object.hasOwn(given, param.name) ? given[param.name] : undefined;
 			if (number !== undefined) {
 				if (typeof number !== 'number') {
 					fail(`${path}.params.${param.name}`, 'must be a number');
@@ -544,7 +547,7 @@ function planIndicators(value: unknown, seriesIds: ReadonlySet<string>, context:
 		info.outputs.forEach((output, k) => {
 			outputs[output.name] = seriesOptions(
 				context.outputDefaults(info, k),
-				styles[output.name],
+				Object.hasOwn(styles, output.name) ? styles[output.name] : undefined,
 				() => `${path}.outputs.${output.name}`,
 			) as LineOptions | HistogramOptions;
 		});
