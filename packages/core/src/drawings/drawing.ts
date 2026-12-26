@@ -46,7 +46,9 @@ export interface DrawingStyle {
 /** What a drawing tells the chart's drawings. */
 export interface DrawingOwner {
 	readonly style: DrawingStyle;
-	/** Points or options changed through the API. */
+	/** Something is about to change through the API; `changed` or `reorder` follows. */
+	changing(drawing: Drawing): void;
+	/** Points or options changed. */
 	changed(drawing: Drawing): void;
 	reorder(drawing: Drawing): void;
 	remove(drawing: Drawing): void;
@@ -232,6 +234,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 
 	public setPoints(points: readonly DrawingPoint[]): void {
 		checkPoints(points, this.count, this.type);
+		this._owner.changing(this);
 		for (let k = 0; k < this.count; k++) {
 			this.times[k] = points[k]!.time;
 			this.prices[k] = points[k]!.price;
@@ -245,12 +248,15 @@ export class Drawing implements PanePrimitive, DrawingApi {
 	}
 
 	public applyOptions(options: Partial<DrawingOptions>): void {
-		this._setOptions(takeOptions(options, { ...this._options }));
+		const next = takeOptions(options, { ...this._options });
+		this._owner.changing(this);
+		this._setOptions(next);
 		this._owner.changed(this);
 	}
 
 	public setZIndex(zIndex: number): void {
 		if (zIndex !== this.zIndex && Number.isFinite(zIndex)) {
+			this._owner.changing(this);
 			this.zIndex = zIndex;
 			this._owner.reorder(this);
 		}
@@ -288,10 +294,14 @@ export class Drawing implements PanePrimitive, DrawingApi {
 
 	/**
 	 * Takes the points, options and z-index of a checked state with this drawing's id, type and price
-	 * scale, for a restore. Returns whether any of them differed; what is the same is left as it is,
+	 * scale, for a restore or an undo. Returns whether any of them differed; what is the same is left as it is,
 	 * with its positions and geometry. The owner is not told: it sends the one event.
 	 */
-	public restore(state: Required<Omit<DrawingState, 'version'>>): boolean {
+	public restore(state: {
+		readonly points: readonly DrawingPoint[];
+		options: DrawingOptions;
+		zIndex: number;
+	}): boolean {
 		let changed = false;
 		const points = state.points;
 		for (let k = 0; k < this.count; k++) {
@@ -1318,7 +1328,7 @@ export function checkPoints(points: readonly DrawingPoint[], count: number, type
 }
 
 /** Whether two sets of options, each with every key, hold the same values. */
-function sameOptions(a: DrawingOptions, b: DrawingOptions): boolean {
+export function sameOptions(a: DrawingOptions, b: DrawingOptions): boolean {
 	for (const key in a) {
 		const value = a[key as keyof DrawingOptions];
 		const other = b[key as keyof DrawingOptions];

@@ -56,6 +56,43 @@ the series on the drawing's scale (closes only in `nearest` mode). Touch reaches
 lines from further away than a mouse. Events: `created` (also for `add`), `changed` (API changes,
 and once at the end of a drag), `removed`, `selected` and `hovered`.
 
+## Undo and redo
+
+```ts
+undoButton.onclick = () => drawings.undo();
+redoButton.onclick = () => drawings.redo();
+for (const event of ['created', 'changed', 'removed'] as const) {
+	drawings.subscribe(event, () => {
+		undoButton.disabled = !drawings.canUndo();
+		redoButton.disabled = !drawings.canRedo();
+	});
+}
+
+// Several changes in one step, and changes that are not the user's to undo.
+drawings.batch(() => {
+	zone.applyOptions({ color: '#ef5350' });
+	zone.bringToFront();
+});
+drawings.batch(() => saved.forEach(state => drawings.add(state)), { undoable: false });
+```
+
+Adding, removing, clearing, moving, styling and ordering drawings can be undone, whether done with
+the pointer, the keyboard or the API: `undo()` and `redo()`, or Ctrl+Z (Cmd+Z) and Shift+Ctrl+Z or
+Ctrl+Y while the chart has the focus. A drag is one step from press to release, and so are `clear`
+and a `batch`. What handlers of `created`, `changed` and `removed` do to drawings belongs to the
+step of the event. During a drag or while a drawing is being placed, `undo` drops that instead.
+
+- An undo sends the events of the changes it makes (`removed` for a drawing whose adding is undone). A
+  drawing that comes back is the same object, in its old place among the others.
+  What handlers do to drawings during an undo or redo is not recorded, so a handler of `created` that
+  adds a second drawing adds another on a redo.
+- Changes in a `batch` with `undoable: false` stay when an earlier step is undone. Use it for drawings
+  loaded one by one and for those that follow the market, or they fill the history.
+- The last 100 steps are kept, without the selection. They are no part of a saved state, and restoring
+  drawings with `chart.restoreState` starts over.
+
+## Drawings and autoscale
+
 By default the price scale fits the series and a drawing above or below them is out of view. With
 `autoscale: true` the autoscale of its price scale keeps the drawing in view while the time span of
 its points overlaps the pane:
@@ -77,6 +114,8 @@ zone.applyOptions({ autoscale: true });
   drawings that opted in, which looks at the time span first: about 2 µs for 1,000 of them (see
   [docs/benchmarks/stage-4-follow-ups.md](../benchmarks/stage-4-follow-ups.md)). Hovering computes
   no range.
+
+## Points and layers
 
 Points are stored as times, not bar indexes, so a drawing stays where it was through prepends,
 bars removed and a new resolution: a time between two bars sits between them, a time past the last

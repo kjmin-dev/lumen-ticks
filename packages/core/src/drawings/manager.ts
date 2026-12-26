@@ -2,6 +2,7 @@ import type { TimeIndex } from '../model/time-index.js';
 import { type DrawTarget, HIT_BODY, HIT_NONE, type PanePrimitive, type PrimitiveBounds } from '../primitives.js';
 import type { HitResult, PaneViewState, PrimitiveEntry, PrimitiveLayers } from '../render/primitive-host.js';
 import { Drawing, type DrawingOwner, type DrawingStyle } from './drawing.js';
+import { type DrawingEdit, DrawingHistory, type DrawingSnapshot, withChange } from './history.js';
 import {
 	type DrawingApi,
 	type DrawingEvent,
@@ -71,6 +72,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	private readonly _byId = new Map<string, Drawing>();
 	private readonly _handlers = new Map<string, Set<Handler>>();
 	private readonly _hit: HitResult = { entry: null, hit: HIT_NONE };
+	private readonly _history = new DrawingHistory(drawing => this._snapshot(drawing));
 
 	private _state = IDLE;
 	private _tool: DrawingType | null = null;
@@ -140,8 +142,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		const view = this._viewOf(state.priceScaleId);
 		const drawing = new Drawing(this, state);
+		// Around the event too: what its handlers do to the drawings is part of the step.
+		this._history.begin();
+		this._history.touch(drawing);
 		this._attach(drawing, view);
 		this._emit('created', drawing);
+		this._history.end();
 		return drawing;
 	}
 
@@ -178,6 +184,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			this._pressedDrawing = null;
 			this._state = IDLE;
 		}
+		this._history.begin();
+		this._history.touch(target);
 		this._byId.delete(target.id);
 		target.alive = false;
 		this._host.layers.detach(target);
@@ -189,10 +197,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		this._host.invalidateOverlay();
 		this._emit('removed', target);
+		this._history.end();
 	}
 
 	public clear(): void {
 		this.cancelTool();
+		this._history.begin();
 		// From the top down: the layer finds its last entry at once, so a thousand drawings go in a
 		// thousand steps, not half a million.
 		const drawings = this.list();
@@ -201,6 +211,42 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		for (const drawing of this._byId.values()) {
 			this.remove(drawing);
+		}
+		this._history.end();
+	}
+
+	public undo(): boolean {
+		return this._dropGesture() || this._apply(true);
+	}
+
+	public redo(): boolean {
+		return this._dropGesture() || this._apply(false);
+	}
+
+	public canUndo(): boolean {
+		return this._state === DRAGGING || this._state === PLACING || this._history.canUndo;
+	}
+
+	public canRedo(): boolean {
+		return this._history.canRedo;
+	}
+
+	public batch(changes: () => void, options: { undoable?: boolean } = {}): void {
+		const history = this._history;
+		const recorded = options.undoable !== false;
+		if (recorded) {
+			history.begin();
+		} else {
+			history.pause();
+		}
+		try {
+			changes();
+		} finally {
+			if (recorded) {
+				history.end();
+			} else {
+				history.resume();
+			}
 		}
 	}
 
@@ -211,11 +257,19 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	 * with one `changed`. A drawing no state names is removed (`removed`), as is one whose state has
 	 * another type or price scale, which a drawing cannot change; the states without a drawing are
 	 * added (`created`). The drawings end up in the order of the states, bottom to top. A tool or a
-	 * drag in progress ends first; a selected drawing that stays, stays selected.
+	 * drag in progress ends first; a selected drawing that stays, stays selected. The history starts
+	 * over: its steps are about drawings that may be others now.
 	 */
 	public restore(states: readonly ConstructorParameters<typeof Drawing>[1][]): void {
 		this.cancelTool();
 		this._endDrag(false);
+		this._history.pause();
+		this._restore(states);
+		this._history.resume();
+		this._history.clear();
+	}
+
+	private _restore(states: readonly ConstructorParameters<typeof Drawing>[1][]): void {
 		const byId = this._byId;
 		if (byId.size > 0) {
 			const kept = new Set<Drawing>();
@@ -258,7 +312,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			} else {
 				if (drawing.restore(state)) {
 					this._noteZ(drawing.zIndex);
-					this.changed(drawing);
+					this._host.invalidateOverlay();
+					this._emit('changed', drawing);
 				}
 				entry = layers.entryOf(drawing);
 			}
@@ -349,10 +404,18 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	// DrawingOwner
 
+	public changing(drawing: Drawing): void {
+		if (drawing.alive) {
+			this._history.begin();
+			this._history.touch(drawing);
+		}
+	}
+
 	public changed(drawing: Drawing): void {
 		if (drawing.alive) {
 			this._host.invalidateOverlay();
 			this._emit('changed', drawing);
+			this._history.end();
 		}
 	}
 
@@ -366,6 +429,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		this._noteZ(drawing.zIndex);
 		this._emit('changed', drawing);
+		this._history.end();
 	}
 
 	public outermost(top: boolean): Drawing | null {
@@ -555,6 +619,14 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		return false;
 	}
 
+	/** Keys pressed with Ctrl or Cmd: a letter, whatever the keyboard writes. Returns true when it was used. */
+	public shortcut(letter: string, shift: boolean): boolean {
+		if (letter === 'z') {
+			return shift ? this.redo() : this.undo();
+		}
+		return letter === 'y' && !shift && this.redo();
+	}
+
 	/**
 	 * Draws on the overlay: the drawing being edited, then the highlight of the hovered and the
 	 * selected one.
@@ -620,6 +692,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	public destroy(): void {
 		this._handlers.clear();
+		this._history.clear();
 		this._byId.clear();
 		this._editing = null;
 		this._selected = null;
@@ -639,6 +712,70 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			} catch (error) {
 				this._host.report(error);
 			}
+		}
+	}
+
+	/** What history keeps of a drawing; null while it is not on the chart. */
+	private _snapshot(drawing: Drawing): DrawingSnapshot | null {
+		return this._byId.get(drawing.id) !== drawing
+			? null
+			: {
+					points: drawing.points(),
+					options: drawing.options(),
+					zIndex: drawing.zIndex,
+					seq: this._host.layers.entryOf(drawing)!.seq,
+				};
+	}
+
+	/** Drops the drag in progress or the drawing being placed. Returns whether there was one. */
+	private _dropGesture(): boolean {
+		if (this._state !== DRAGGING && this._state !== PLACING) {
+			return false;
+		}
+		this.cancelGesture();
+		return true;
+	}
+
+	/** Undoes the last step or redoes the next one. */
+	private _apply(undo: boolean): boolean {
+		const history = this._history;
+		if (history.busy) {
+			// From a batch or the handler of an event: the last step is not finished.
+			return false;
+		}
+		const step = undo ? history.takeUndo() : history.takeRedo();
+		if (step === null) {
+			return false;
+		}
+		// What handlers do now answers to the step and is not a change of its own.
+		history.pause();
+		for (let i = 0; i < step.length; i++) {
+			const edit = step[undo ? step.length - 1 - i : i]!;
+			this._applyEdit(edit.drawing, undo ? edit.after : edit.before, undo ? edit.before : edit.after);
+		}
+		history.resume();
+		return true;
+	}
+
+	/** Takes a drawing from one side of an edit to the other, as far as it still is as the edit left it. */
+	private _applyEdit(drawing: DrawingEdit['drawing'], from: DrawingSnapshot | null, to: DrawingSnapshot | null): void {
+		const now = this._snapshot(drawing);
+		if (to === null) {
+			this.remove(drawing);
+		} else if (now === null) {
+			if (from === null && !this._byId.has(drawing.id)) {
+				// The same object, so what the application holds is on the chart again.
+				drawing.alive = true;
+				drawing.restore(to);
+				const entry = this._attach(drawing, this._viewOf(drawing.priceScaleId));
+				entry.seq = to.seq;
+				this._host.layers.normal.reorder();
+				this._emit('created', drawing);
+			}
+		} else if (from !== null && drawing.restore(withChange(now, from, to))) {
+			this._noteZ(drawing.zIndex);
+			this._host.invalidateOverlay();
+			this._emit('changed', drawing);
 		}
 	}
 
@@ -793,6 +930,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	private _finishNew(): void {
 		const drawing = this._editing!;
+		this._history.begin();
+		this._history.touch(drawing);
 		this._endEdit(true);
 		this._tool = null;
 		this._toolOptions = undefined;
@@ -800,6 +939,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this.cursor = '';
 		this._select(drawing);
 		this._emit('created', drawing);
+		this._history.end();
 	}
 
 	/** Takes a drawing out of the drawings layer onto the overlay while it is edited. */
@@ -934,9 +1074,18 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			}
 			drawing.pointsChanged();
 		}
+		if (commit) {
+			const points = Array.from({ length: drawing.count }, (_, k) => ({
+				time: this._startTimes[k]!,
+				price: this._startPrices[k]!,
+			}));
+			this._history.begin();
+			this._history.touch(drawing, { ...this._snapshot(drawing)!, points });
+		}
 		this._endEdit(true);
 		if (commit) {
 			this._emit('changed', drawing);
+			this._history.end();
 		}
 	}
 }

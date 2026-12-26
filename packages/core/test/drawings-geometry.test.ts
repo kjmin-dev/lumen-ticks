@@ -36,6 +36,7 @@ function view(overrides: Partial<PaneView> = {}): PaneView {
 
 const owner: DrawingOwner = {
 	style: { handleFill: '#fff', fontFamily: 'sans-serif', measure: text => text.length * 7 },
+	changing: () => {},
 	changed: () => {},
 	reorder: () => {},
 	remove: () => {},

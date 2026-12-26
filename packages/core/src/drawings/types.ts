@@ -185,7 +185,8 @@ export type DrawingStateEvent = 'selected' | 'hovered';
  * created when the last one is placed, selected, and the tool ends. Without one, hovering a drawing
  * highlights it, pressing selects it, and dragging moves it, or one of its points by its handle.
  * Escape cancels a drawing being created or dragged and otherwise clears the selection; Delete and
- * Backspace remove the selected drawing unless it is locked. The chart takes keys once it has the
+ * Backspace remove the selected drawing unless it is locked. Ctrl or Cmd with Z undoes and with
+ * Shift and Z (or Ctrl with Y) redoes. The chart takes keys once it has the
  * focus, which a click on it gives. With the crosshair in magnet mode, points placed or dragged by
  * a handle snap to the open, high, low or close of their bar.
  */
@@ -200,6 +201,26 @@ export interface DrawingsApi {
 	list(): DrawingApi[];
 	remove(drawing: DrawingApi | string): void;
 	clear(): void;
+	/**
+	 * Takes back the last step: a drawing added, removed or changed, by the user or through the API.
+	 * What the pointer does from press to release is one step, and so is a `batch`, and what handlers
+	 * of drawing events do belongs to the step of the event. A drag in progress or a drawing being
+	 * placed is dropped instead. A removed drawing comes back as the object it was. Returns false when
+	 * there was nothing to take back, and in a batch or a handler of a drawing event. The last 100
+	 * steps are kept; `ChartApi.restoreState` starts over.
+	 */
+	undo(): boolean;
+	/** Does the step undone last again, until another change is made. Returns as `undo`. */
+	redo(): boolean;
+	/** Whether `undo` has a step to take back; current in handlers of drawing events. */
+	canUndo(): boolean;
+	canRedo(): boolean;
+	/**
+	 * Makes the changes `changes` makes to the drawings one step to undo. With `undoable: false` they
+	 * are none, for what the user did not do: drawings loaded from a server, a line that follows the
+	 * price.
+	 */
+	batch(changes: () => void, options?: { undoable?: boolean }): void;
 	/** Starts creating a drawing with the pointer; `options` style it. Cancels a tool already started. */
 	startTool(type: DrawingType, options?: Partial<DrawingOptions>): void;
 	/** Stops the tool, dropping a drawing whose points are not all placed. */
