@@ -126,3 +126,4 @@ ones, in that form and checks that each still holds what it held; GitHub shows t
 - [demo-start.md](demo-start.md): how soon a page of the documentation shows the chart of its demo (`benchmarks/runner/demo-start.mjs`): a script per demo, files asked for in the first line of the page, and the engine for pages without workers in a file of its own.
 - [The code of the GPU renderers, loaded on demand](mark-renderer-on-demand.md): 95.4 instead of 106.0 KB before the first frame.
 - [clipped-dashes.md](clipped-dashes.md): dashed lines of drawings that start far before the view are laid out in the pane only; five parallel channels 200,000 bars back held a pan at 9 frames a second.
+- [indicator-recompute.md](indicator-recompute.md): corrections, bars removed at either end and history prepended to another series recompute an indicator only as far as they reach; before and after in the engine alone, with the memory of long windows.
