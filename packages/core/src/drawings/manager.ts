@@ -154,6 +154,9 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	 * they were before, to move from and to put them back on Escape.
 	 */
 	private _grips: readonly Grip[] = [];
+	/** The drawings the last press and the one before it landed on, for a double click. */
+	private _lastPressed: Drawing | null = null;
+	private _pressedBefore: Drawing | null = null;
 	/** What the press makes the selection if it turns out a click and not a drag, or null. */
 	private _clicked: readonly Drawing[] | null = null;
 	private _zMin = 0;
@@ -512,6 +515,10 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._history.end();
 	}
 
+	public paneLeft(): number {
+		return this._host.paneLeft();
+	}
+
 	public outermost(top: boolean): Drawing | null {
 		const layer = this._host.layers.normal;
 		layer.sort();
@@ -545,6 +552,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._pressY = y;
 		this._pressing = true;
 		this._moved = false;
+		this._pressedBefore = this._lastPressed;
+		this._lastPressed = null;
 		if (this._state === ARMED) {
 			return this._startNew(x, y);
 		}
@@ -568,6 +577,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			}
 			return false;
 		}
+		this._lastPressed = drawing;
 		const selection = this._selection;
 		const among = selection.includes(drawing);
 		const next = !shift ? [drawing] : among ? selection.filter(other => other !== drawing) : [...selection, drawing];
@@ -646,6 +656,14 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			this._endDrag(false);
 		} else if (this._state === PLACING) {
 			this.cancelTool();
+		}
+	}
+
+	/** The last two presses were a double click: on a drawing, if both landed on it and neither dragged it. */
+	public doubleClick(): void {
+		const drawing = this._lastPressed;
+		if (drawing !== null && drawing === this._pressedBefore && drawing.alive && !this._moved) {
+			this._emit('doubleClicked', drawing);
 		}
 	}
 
@@ -837,6 +855,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._editing = null;
 		this._selection = [];
 		this._hovered = null;
+		this._lastPressed = null;
+		this._pressedBefore = null;
 	}
 
 	// Internals

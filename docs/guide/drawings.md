@@ -15,7 +15,7 @@ const zone = drawings.add({
 	],
 	options: { fillColor: 'rgba(38, 166, 154, 0.15)', locked: true },
 });
-zone.applyOptions({ text: 'Supply' });
+zone.applyOptions({ color: '#26a69a' });
 zone.bringToFront();
 
 drawings.subscribe('changed', drawing => save(drawing.toJSON()));
@@ -54,7 +54,8 @@ Delete and Backspace remove the selected drawing (the chart takes keys once clic
 crosshair in `magnet` mode, points snap to the nearest open, high, low or close of their bar among
 the series on the drawing's scale (closes only in `nearest` mode). Touch reaches
 lines from further away than a mouse. Events: `created` (also for `add`), `changed` (API changes,
-and once at the end of a drag), `removed`, `selected`, `selection` and `hovered`.
+and once at the end of a drag), `removed`, `selected`, `selection`,
+`hovered` and `doubleClicked`.
 
 ## Selecting several
 
@@ -106,6 +107,44 @@ step of the event. During a drag or while a drawing is being placed, `undo` drop
   loaded one by one and for those that follow the market, or they fill the history.
 - The last 100 steps are kept, without the selection. They are no part of a saved state, and restoring
   drawings with `chart.restoreState` starts over.
+
+## Editing text in place
+
+The library has no text editor, but tells when to open one and where. `doubleClicked` comes for a double
+click on a drawing, locked or not, but not for the clicks that place a new one. `drawing.textBox()` is where
+its text is, in CSS pixels from the top left corner of the chart, or where it would be if it has none:
+
+```ts
+drawings.subscribe('doubleClicked', drawing => {
+	const box = drawing.textBox();
+	if (box === null || drawing.options().locked) return;
+	const { text, fontSize, textColor } = drawing.options();
+	const input = document.createElement('textarea');
+	input.value = text;
+	Object.assign(input.style, {
+		position: 'absolute',
+		left: `${box.left}px`,
+		top: `${box.top}px`,
+		width: `${box.width + 80}px`,
+		height: `${box.height}px`,
+		font: `${fontSize}px/1.25 sans-serif`,
+		color: textColor,
+	});
+	container.append(input); // the chart's container, with `position: relative`
+	input.focus();
+	input.onblur = () => {
+		if (input.value !== text) drawing.applyOptions({ text: input.value });
+		input.remove();
+	};
+});
+```
+
+- The box is as of the last frame, without padding around the text, and lines are 1.25 times the
+  `fontSize` high. `align` is the side that stays when the text gets longer: the right one for a
+  horizontal line.
+- It is null while the drawing is out of view, and for rectangles, channels and Fibonacci retracements,
+  which do not show a text.
+- When the chart is panned or zoomed the text moves: read the box again, or close the input.
 
 ## Copies
 

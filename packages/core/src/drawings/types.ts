@@ -147,6 +147,18 @@ const FILLS: Partial<Record<DrawingType, Partial<DrawingOptions>>> = {
 	text: { text: 'Text', fontSize: 14 },
 };
 
+/** Where the text of a drawing is, in CSS pixels from the chart element's top left corner. */
+export interface DrawingTextBox {
+	left: number;
+	top: number;
+	/** Of the longest line; 0 without text. */
+	width: number;
+	/** Of all lines, each 1.25 times the `fontSize`; of one line without text. */
+	height: number;
+	/** The side that stays when the text gets longer. */
+	align: 'left' | 'right';
+}
+
 /** A drawing on the chart. */
 export interface DrawingApi {
 	readonly id: string;
@@ -168,13 +180,18 @@ export interface DrawingApi {
 	bringToFront(): void;
 	/** Puts it below every other drawing. */
 	sendToBack(): void;
+	/**
+	 * Where its text is, or would be if it had one, as of the last frame: to put an input over it. Null
+	 * while it is out of view, and for the tools that do not show a text.
+	 */
+	textBox(): DrawingTextBox | null;
 	/** Plain-JSON state, which `DrawingsApi.add` takes back. */
 	toJSON(): DrawingState;
 	remove(): void;
 }
 
 /** Events of `DrawingsApi.subscribe` with a drawing. */
-export type DrawingEvent = 'created' | 'changed' | 'removed';
+export type DrawingEvent = 'created' | 'changed' | 'removed' | 'doubleClicked';
 /** Events of `DrawingsApi.subscribe` with a drawing or null. */
 export type DrawingStateEvent = 'selected' | 'hovered';
 
@@ -245,6 +262,7 @@ export interface DrawingsApi {
 	/**
 	 * Calls `handler` on an event; returns a function that stops it. `created` comes for drawings
 	 * added through `add` too; `changed` for changes through the API, and once at the end of a drag.
+	 * `doubleClicked` is a double click on a drawing, locked or not, with any tool put away.
 	 * `selected` tells what `selected()` returns from now on, `selection` what `selection()` does: also
 	 * when a drawing joins or leaves those selected.
 	 */

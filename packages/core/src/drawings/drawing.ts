@@ -18,6 +18,7 @@ import {
 	type DrawingOptions,
 	type DrawingPoint,
 	type DrawingState,
+	type DrawingTextBox,
 	type DrawingType,
 	POINT_COUNTS,
 	drawingOptions,
@@ -29,6 +30,8 @@ import {
 export const HANDLE_RADIUS = 5;
 /** Space between a label and what it labels, in CSS pixels. */
 const LABEL_PAD = 4;
+/** Height of a line of the text option, in font sizes. */
+const LINE_HEIGHT = 1.25;
 /** Handles of a box: its four corners, then the middles of its four edges. */
 const BOX_HANDLES = 8;
 /** A side of a box has a handle in its middle from this length on, so it stays clear of the corners'. */
@@ -54,6 +57,8 @@ export interface DrawingOwner {
 	remove(drawing: Drawing): void;
 	/** Highest and lowest `zIndex` among the drawings. */
 	zRange(): { min: number; max: number };
+	/** Left edge of the pane in the chart element, CSS pixels. */
+	paneLeft(): number;
 	/** The drawing on top of all others, or below them. */
 	outermost(top: boolean): Drawing | null;
 }
@@ -145,6 +150,8 @@ export class Drawing implements PanePrimitive, DrawingApi {
 	private _lines: string[] = [];
 	private _linesText = '';
 	private _textWidth = 0;
+	/** Width of the pane as of the last `update`. */
+	private _paneWidth = 0;
 	private _measuredText: string | null = null;
 	private _measuredSize = 0;
 	private _measuredFamily = '';
@@ -274,6 +281,36 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		}
 	}
 
+	public textBox(): DrawingTextBox | null {
+		const options = this._options;
+		const g = this.geometry;
+		if (!this.onScreen) {
+			return null;
+		}
+		this._measureText(options);
+		const width = this._textWidth;
+		const lineHeight = options.fontSize * LINE_HEIGHT;
+		const height = Math.max(1, this._lines.length) * lineHeight;
+		const paneLeft = this._owner.paneLeft();
+		if (this.type === 'text') {
+			// It grows up from its point.
+			const bottom = g[G_A + 3]! - LABEL_PAD;
+			return { left: paneLeft + g[G_A]! + LABEL_PAD, top: bottom - height, width, height, align: 'left' };
+		}
+		const { x, y } = this._labelAnchor(this._paneWidth);
+		if (x !== x || y !== y) {
+			return null;
+		}
+		const right = this.type === 'horizontalLine';
+		return {
+			left: paneLeft + (right ? x - width : x),
+			top: this.type === 'verticalLine' ? y + lineHeight - height : y - height,
+			width,
+			height,
+			align: right ? 'right' : 'left',
+		};
+	}
+
 	public toJSON(): DrawingState {
 		const options = this._options;
 		return {
@@ -396,6 +433,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 
 	public update(view: PaneView, bounds: PrimitiveBounds): void {
 		this.onScreen = false;
+		this._paneWidth = view.width;
 		const options = this._options;
 		if (!options.visible) {
 			empty(bounds);
@@ -601,7 +639,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 				break;
 			}
 			case 'text': {
-				const lineHeight = options.fontSize * 1.25;
+				const lineHeight = options.fontSize * LINE_HEIGHT;
 				const boxHeight = this._lines.length * lineHeight + 2 * LABEL_PAD;
 				left = x0;
 				right = x0 + this._textWidth + 2 * LABEL_PAD;
@@ -1094,7 +1132,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		ctx.fillStyle = options.textColor;
 		ctx.textAlign = 'left';
 		ctx.textBaseline = 'top';
-		const lineHeight = options.fontSize * 1.25 * ratio;
+		const lineHeight = options.fontSize * LINE_HEIGHT * ratio;
 		const x = left + LABEL_PAD * ratio;
 		let y = top + LABEL_PAD * ratio;
 		const lines = this._lines;
@@ -1107,9 +1145,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 	/** The text option of a line, next to the line's end. */
 	private _drawLineLabel(ctx: CanvasRenderingContext2D, ratio: number, options: DrawingOptions, view: PaneView): void {
 		this._measureText(options);
-		const g = this.geometry;
-		let x = g[G_LABEL]!;
-		let y = g[G_LABEL + 1]!;
+		const { x, y } = this._labelAnchor(view.width);
 		if (x !== x || y !== y) {
 			return;
 		}
@@ -1118,22 +1154,34 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		if (this.type === 'horizontalLine') {
 			ctx.textAlign = 'right';
 			ctx.textBaseline = 'bottom';
-			x -= LABEL_PAD;
-			y -= LABEL_PAD;
 		} else if (this.type === 'verticalLine') {
 			ctx.textAlign = 'left';
 			ctx.textBaseline = 'top';
-			x += LABEL_PAD;
-			y += LABEL_PAD;
 		} else {
 			ctx.textAlign = 'left';
 			ctx.textBaseline = 'bottom';
-			x = Math.min(x + LABEL_PAD, view.width - this._textWidth - LABEL_PAD);
-			y -= LABEL_PAD;
 		}
 		const lines = this._lines;
 		for (let i = 0; i < lines.length; i++) {
-			ctx.fillText(lines[i]!, x * ratio, (y - (lines.length - 1 - i) * options.fontSize * 1.25) * ratio);
+			ctx.fillText(lines[i]!, x * ratio, (y - (lines.length - 1 - i) * options.fontSize * LINE_HEIGHT) * ratio);
+		}
+	}
+
+	/** Where `_drawLineLabel` puts the text, CSS pixels in the pane; NaN for a tool that has no place for it. */
+	private _labelAnchor(paneWidth: number): { x: number; y: number } {
+		const x = this.geometry[G_LABEL]!;
+		const y = this.geometry[G_LABEL + 1]!;
+		switch (this.type) {
+			case 'horizontalLine':
+				return { x: x - LABEL_PAD, y: y - LABEL_PAD };
+			case 'verticalLine':
+				return { x: x + LABEL_PAD, y: y + LABEL_PAD };
+			case 'rectangle':
+			case 'parallelChannel':
+			case 'fibRetracement':
+				return { x: NaN, y: NaN };
+			default:
+				return { x: Math.min(x + LABEL_PAD, paneWidth - this._textWidth - LABEL_PAD), y: y - LABEL_PAD };
 		}
 	}
 

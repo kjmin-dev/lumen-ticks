@@ -17,6 +17,8 @@ export interface PointerDelegate {
 	release(x: number, y: number): void;
 	/** A taken gesture was cancelled by the browser. */
 	cancelGesture(): void;
+	/** The last two presses were a double click, taken or not. */
+	doubleClick(): void;
 }
 
 export interface InteractionHost {
@@ -94,6 +96,7 @@ const GESTURE_PRESS = 0;
 const GESTURE_MOVE = 1;
 const GESTURE_RELEASE = 2;
 const GESTURE_CANCEL = 3;
+const GESTURE_DOUBLE = 4;
 const GESTURE_STRIDE = 4;
 /** Flags of a gesture input: a finger or a pen rather than a mouse, and the shift key held. */
 const FLAG_TOUCH = 1;
@@ -308,6 +311,10 @@ export class Interaction {
 		let lastY = this._gestureY;
 		for (let i = 0; i < end; i += GESTURE_STRIDE) {
 			const kind = gestures[i]!;
+			if (kind === GESTURE_DOUBLE) {
+				delegate?.doubleClick();
+				continue;
+			}
 			const clientX = gestures[i + 1]!;
 			const clientY = gestures[i + 2]!;
 			const x = clientX - left;
@@ -358,7 +365,7 @@ export class Interaction {
 		}
 	}
 
-	private _pushGesture(kind: number, event: PointerEvent): void {
+	private _pushGesture(kind: number, event: PointerEvent | MouseEvent): void {
 		let gestures = this._gestures;
 		let at = this._gestureCount * GESTURE_STRIDE;
 		if (kind === GESTURE_MOVE && at > 0 && gestures[at - GESTURE_STRIDE] === GESTURE_MOVE) {
@@ -374,7 +381,8 @@ export class Interaction {
 		gestures[at] = kind;
 		gestures[at + 1] = event.clientX;
 		gestures[at + 2] = event.clientY;
-		gestures[at + 3] = (event.pointerType === 'mouse' ? 0 : FLAG_TOUCH) | (event.shiftKey ? FLAG_SHIFT : 0);
+		gestures[at + 3] =
+			('pointerType' in event && event.pointerType !== 'mouse' ? FLAG_TOUCH : 0) | (event.shiftKey ? FLAG_SHIFT : 0);
 		this._gestureCount++;
 		this._host.invalidate(INVALIDATE_CURSOR);
 	}
@@ -690,8 +698,14 @@ export class Interaction {
 	};
 
 	private readonly _onDoubleClick = (event: MouseEvent): void => {
-		if (this._host.interaction().priceAxis) {
-			this._host.priceAxisAt(event.target)?.resetScale();
+		const axis = this._host.priceAxisAt(event.target);
+		if (axis !== null) {
+			if (this._host.interaction().priceAxis) {
+				axis.resetScale();
+			}
+		} else if (this._host.pointerDelegate()?.active === true) {
+			// After its presses, which may still wait for the frame.
+			this._pushGesture(GESTURE_DOUBLE, event);
 		}
 	};
 

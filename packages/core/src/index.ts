@@ -21,6 +21,7 @@ export {
 	type DrawingPoint,
 	type DrawingState,
 	type DrawingStateEvent,
+	type DrawingTextBox,
 	type DrawingType,
 	type DrawingsApi,
 	POINT_COUNTS,
