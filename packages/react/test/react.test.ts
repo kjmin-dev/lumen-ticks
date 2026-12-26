@@ -72,6 +72,28 @@ describe('LumenChart (React)', () => {
 		host.remove();
 	});
 
+	it('asks for no frame when it is rendered again with equal options, arrays among them', async () => {
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		const ref = createRef<ChartApi | null>();
+		const render = (end: string) =>
+			act(async () => {
+				const schedule = { timeZone: 'UTC', days: [1, 2, 3, 4, 5], hours: [{ start: '09:30', end }] };
+				root.render(createElement(LumenChart, { ref, options: { autoSize: false, sessions: { schedule } } }));
+			});
+		await render('16:00');
+		const options = ref.current!.options();
+		await render('16:00');
+		// Options are replaced as a whole when any of them changed.
+		expect(ref.current!.options()).toBe(options);
+		await render('17:00');
+		expect(ref.current!.options()).not.toBe(options);
+		expect(ref.current!.options().sessions.schedule.hours[0]!.end).toBe('17:00');
+		await act(async () => root.unmount());
+		host.remove();
+	});
+
 	it('re-exports worker configuration helpers directly', () => {
 		expect(typeof configureWorker).toBe('function');
 		expect(typeof createWorkerPool).toBe('function');

@@ -598,10 +598,17 @@ function merge<T extends object>(base: T, patch: unknown, knownOnly: boolean): T
 				result[key] = merge({}, value, false);
 			}
 		} else if (!knownOnly || !isPlain(current)) {
-			result[key] = value;
+			result[key] = Array.isArray(value) ? copyArray(value) : value;
 		}
 	}
 	return result as T;
+}
+
+/** A copy of an array and of the plain objects in it, for the same reason. */
+function copyArray(values: readonly unknown[]): unknown[] {
+	return values.map(value =>
+		Array.isArray(value) ? copyArray(value) : isPlain(value) ? merge({}, value, false) : value,
+	);
 }
 
 /** Structural equality of option values. */
@@ -611,6 +618,9 @@ export function optionsEqual(a: unknown, b: unknown): boolean {
 	}
 	if (a instanceof URL && b instanceof URL) {
 		return a.href === b.href;
+	}
+	if (Array.isArray(a) && Array.isArray(b)) {
+		return a.length === b.length && a.every((value, i) => optionsEqual(value, b[i]));
 	}
 	if (!isPlain(a) || !isPlain(b)) {
 		return false;
