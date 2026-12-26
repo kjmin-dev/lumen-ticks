@@ -80,7 +80,7 @@ or take the one the chart gives (`series-1`, `indicator-1`, ... in the order the
   range back.
 
 What cannot be saved stays as it is on the chart that restores: the size (`width`, `height`,
-`autoSize`), `worker`, `memoryLimit` and the formatter functions of `localization`; the datafeed,
+`autoSize`), `worker`, `memoryLimit`, `interaction` and the formatter functions of `localization`; the datafeed,
 custom renderer and primitives of a series it keeps. A series added by the restore has none of
 those: set them as for any new series (`series.setData(bars, { datafeed })`, `setRenderer`).
 Custom indicators are saved by name, so register their module (`chart.registerIndicators(url)`)

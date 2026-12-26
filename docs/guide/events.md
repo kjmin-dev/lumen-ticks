@@ -1,8 +1,8 @@
 # Events and coordinates
 
 ```ts
-// A legend: the bar under the crosshair, or the last one.
-chart.subscribe('crosshairMove', event => {
+// A legend: the bar under the crosshair, or the last one in view.
+chart.subscribe('readout', event => {
 	const bar = event.values.get('btc'); // { open, high, low, close } of the series with id `btc`
 	legend.textContent = bar && 'close' in bar ? `${formatTime(event.time)} ${bar.close}` : '';
 });
@@ -26,7 +26,7 @@ chart.timeScale().subscribe('visibleTimeRangeChange', range => {
 - `logical`: the bar index at `point.x`, also beyond the bars (null without bars).
 - `time`: the time of that bar in UTC milliseconds, or null outside the bars.
 - `values`: a `Map` from series id to what the series shows there: `{ open, high, low, close }` for
-  a candlestick series, `{ value }` for a line or a histogram. An indicator's outputs are there too,
+  a candlestick or bar series, `{ value }` for the others. An indicator's outputs are there too,
   as `<indicator id>.<output name>` (`indicator-1.value`, or `bands.upper` for Bollinger bands
   added with `id: 'bands'`). A series without a value at that
   bar is left out. Heatmap and scatter series are not: read them with `valueAt` and `pointAt` (below).
@@ -45,6 +45,14 @@ and allocates nothing; with one, an event is a few small objects.
 buckets (16 bars or more to a device pixel), they are those of the bucket under the crosshair: its first
 time, and its open, high, low and close (a line's value is the bucket's last). A bar far from the
 view, which the chart does not hold, has a `logical` but no `time` or `values`.
+
+## Values for a legend
+
+`crosshairMove` tells of the crosshair only: it does not come when a tick changes the bar under a
+pointer that rests, nor while there is no crosshair. `readout` is for what a legend shows: the values
+under the crosshair, or without one those of the last bar in view. It comes once per frame at most,
+when they are others than before, and once in the next frame after subscribing. `crosshair` says
+which of the two it is, and `logical`, `time` and `values` are those of a `ChartPointerEvent`.
 
 ## Placing the crosshair
 

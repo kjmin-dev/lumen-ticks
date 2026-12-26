@@ -266,6 +266,12 @@ export class FrameModel {
 		if (!(low <= high)) {
 			return;
 		}
+		for (const { current } of series.lines) {
+			if (current.autoscale) {
+				low = Math.min(low, current.price);
+				high = Math.max(high, current.price);
+			}
+		}
 		const scale = axis.scale;
 		const mode = scale.mode;
 		if (series.type === 'histogram') {

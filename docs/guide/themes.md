@@ -23,7 +23,7 @@ const average = chart.addSeries('line', { color: '#f5b83d', lineType: 'step', li
 A theme sets only colors. Colors you set yourself take precedence and survive a theme change, so
 `applyOptions({ theme: 'dark' })` flips the chart while keeping, say, a custom grid color. The
 presets are exported as `themes` for building your own. Every option and its default is documented
-in `ChartOptions`, `PriceScaleOptions`, `CandlestickOptions`, `LineOptions` and `HistogramOptions`.
+in `ChartOptions`, `PriceScaleOptions` and the options of each [series type](series-types.md).
 
 ## Redrawing on ticks
 

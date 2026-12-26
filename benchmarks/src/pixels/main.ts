@@ -248,8 +248,8 @@ const SETUPS: readonly Setup[] = [
 		name: 'areas',
 		options: { priceScales: { inverted: { invertScale: true }, volume: { scaleMargins: { top: 0.8, bottom: 0 } } } },
 		build(chart, data) {
-			const bars = chart.addSeries('bar', { id: 'bars' });
-			bars.setData(data);
+			const ohlc = chart.addSeries('bar', { id: 'bars' });
+			ohlc.setData(data);
 			const volume = chart.addSeries('histogram', {
 				priceScaleId: 'volume',
 				color: 'rgba(38, 166, 154, 0.5)',
@@ -277,7 +277,7 @@ const SETUPS: readonly Setup[] = [
 				line.setData({ time: data.time, value });
 				return value;
 			});
-			const candles = liveCandles(bars, data);
+			const candles = liveCandles(ohlc, data);
 			let time = data.time[COUNT - 1]!;
 			return {
 				step(i, next) {

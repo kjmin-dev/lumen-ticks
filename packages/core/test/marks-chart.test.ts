@@ -975,7 +975,7 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(() => t.chart.restoreState(twice)).toThrow(/"bars" is used twice/);
 		// A wrong bar series is refused before the heatmap and scatter series change.
 		const bad = JSON.parse(JSON.stringify(state)) as ChartState;
-		(bad.series![0] as unknown as { type: string }).type = 'area';
+		(bad.series![0] as unknown as { type: string }).type = 'pie';
 		bad.series = [bad.series![0]!];
 		expect(() => t.chart.restoreState(bad)).toThrow(/must be one of/);
 		expect(t.chart.markSeries().length).toBe(1);

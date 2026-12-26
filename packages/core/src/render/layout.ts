@@ -246,6 +246,35 @@ export class ChartLayout {
 		this.dirty = true;
 	}
 
+	/**
+	 * Every canvas of the chart on one, in device pixels; `drawings` is the layer between the series
+	 * and the axes, if there is one.
+	 */
+	public compose(drawings: Layer | null): HTMLCanvasElement {
+		const canvas = this.root.ownerDocument.createElement('canvas');
+		canvas.width = Math.max(1, Math.round(this.width * this.pixelRatio));
+		canvas.height = Math.max(1, Math.round(this.height * this.pixelRatio));
+		const ctx = canvas.getContext('2d');
+		if (ctx === null) {
+			return canvas;
+		}
+		ctx.fillStyle = this._settings.options.layout.background;
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+		const axes = this._host.priceAxes().map(axis => (axis.settings.visible ? axis.layer : null));
+		const timeAxis = this._settings.options.timeScale.visible ? this.timeAxis : null;
+		for (const layer of [this.pane, drawings, ...axes, timeAxis, this.overlay]) {
+			if (layer !== null && layer.visible && layer.pixels > 0) {
+				ctx.drawImage(layer.canvas, layer.deviceLeft, layer.deviceTop);
+			}
+		}
+		return canvas;
+	}
+
+	/** Size of axis labels in CSS pixels. */
+	public fontSize(): number {
+		return this._settings.options.layout.fontSize;
+	}
+
 	/** Width of an axis label in CSS pixels, in the font of the last frame. */
 	public textWidth(text: string): number {
 		const ctx = this.overlay.ctx;

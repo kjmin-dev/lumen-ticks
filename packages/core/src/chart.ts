@@ -2,8 +2,10 @@ import type {
 	ChartApi,
 	ChartError,
 	ChartPointerEvent,
+	ChartReadoutEvent,
 	LogicalRange,
 	MarkSeriesCreateOptions,
+	ScreenshotOptions,
 	TimeScaleApi,
 } from './api.js';
 import type { EngineClient, IndicatorInfo } from '@lumen-ticks/engine';
@@ -64,6 +66,7 @@ import {
 	seriesKind,
 } from './series.js';
 import { type ChartState, type ChartStateSelection } from './state.js';
+import { SeriesMarkers } from './series-markers.js';
 import { ChartSettings } from './settings.js';
 import { StateIo } from './state-io.js';
 import { type FrameClient, cancelFrame, report, requestFrame } from './shared/frame.js';
@@ -156,6 +159,8 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 	 */
 	private _visible = true;
 	private _destroyed = false;
+	/** A frame is being drawn or its events are being delivered. */
+	private _inFrame = false;
 	/** Who waits for the chart to be idle (`whenIdle`), and for its data to be applied (`whenApplied`). */
 	private _idle: (() => void)[] = [];
 	private _applied: (() => void)[] = [];
@@ -276,6 +281,7 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 			seriesRemoved: series => this._primitives.detachSeries(series),
 			attachSeriesPrimitive: (series, primitive) => this.attachSeriesPrimitive(series, primitive),
 			detachSeriesPrimitive: (series, primitive) => this.detachSeriesPrimitive(series, primitive),
+			createMarkers: series => this.createMarkers(series),
 			baseUrl: () => container.ownerDocument.baseURI,
 			markOf: value => this._marks.list.find(entry => entry === value) ?? null,
 			addIndicator: (source, name, settings) => this.addIndicator(source, name, settings),
@@ -677,6 +683,37 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 		this._primitives.detachFromSeries(series, primitive);
 	}
 
+	public createMarkers(series: Series): SeriesMarkers {
+		return new SeriesMarkers(
+			series,
+			this._model,
+			this.scale,
+			this._layout,
+			() => this._settings.options.layout.textColor,
+		);
+	}
+
+	public takeScreenshot(options: ScreenshotOptions = {}): HTMLCanvasElement {
+		if (!this._destroyed && !this._inFrame && (this._level !== INVALIDATE_NONE || this._layout.font === '')) {
+			// What waits for a frame is drawn now; the frame asked for, if any, has nothing left to do.
+			cancelFrame(this);
+			this.frameRead();
+			this.frameWrite(performance.now());
+		}
+		const crosshair = this._crosshair;
+		const hidden = crosshair.visible && options.crosshair !== true;
+		if (hidden) {
+			crosshair.visible = false;
+			this._overlayRenderer.render();
+		}
+		const canvas = this._layout.compose(this._primitives.layer);
+		if (hidden) {
+			crosshair.visible = true;
+			this._overlayRenderer.render();
+		}
+		return canvas;
+	}
+
 	public whenIdle(): Promise<void> {
 		if (this._isIdle()) {
 			return Promise.resolve();
@@ -701,10 +738,17 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 
 	public subscribe(event: 'error', handler: (error: ChartError) => void): () => void;
 	public subscribe(event: 'crosshairMove' | 'click', handler: (event: ChartPointerEvent) => void): () => void;
+	public subscribe(event: 'readout', handler: (event: ChartReadoutEvent) => void): () => void;
 	public subscribe(
-		event: 'error' | 'crosshairMove' | 'click',
-		handler: ((error: ChartError) => void) | ((event: ChartPointerEvent) => void),
+		event: 'error' | 'crosshairMove' | 'click' | 'readout',
+		handler:
+			| ((error: ChartError) => void)
+			| ((event: ChartPointerEvent) => void)
+			| ((event: ChartReadoutEvent) => void),
 	): () => void {
+		if (event === 'readout') {
+			return this._events.subscribeReadout(handler as (event: ChartReadoutEvent) => void);
+		}
 		if (event === 'error') {
 			return this._errors.add(handler as (error: ChartError) => void);
 		}
@@ -1206,6 +1250,15 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 
 	/** Write phase of a frame: sizes the canvases and draws whatever the invalidation level asks for. */
 	public frameWrite(now: number): void {
+		this._inFrame = true;
+		try {
+			this._draw(now);
+		} finally {
+			this._inFrame = false;
+		}
+	}
+
+	private _draw(now: number): void {
 		const layout = this._layout;
 		const primitives = this._primitives;
 		const pane = this._paneRenderer;
@@ -1248,6 +1301,10 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 				this._placeLayers();
 			}
 			this._accessibility.frame(now);
+			primitives.followSeries();
+			if (primitives.merged && primitives.layers.normal.changed) {
+				pane.stale = true;
+			}
 			if (layout.paneWidth > 0 && layout.paneHeight > 0) {
 				pane.render();
 				this._axisRenderer.render();
@@ -1282,7 +1339,7 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 			this.invalidate(INVALIDATE_LIGHT);
 		}
 		// Last, so handlers see this frame on screen; what they change goes into the next one.
-		this._events.deliver();
+		this._events.deliver(level >= INVALIDATE_LIGHT);
 		this._settle();
 	}
 }

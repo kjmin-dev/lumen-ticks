@@ -59,7 +59,7 @@ export const ENVIRONMENT_OPTIONS = [
 /**
  * The chart options a state holds: the ones applied to the chart (not the defaults or the theme's
  * colors under them), without what cannot be saved or belongs to the page: the size (`width`,
- * `height`, `autoSize`), `worker`, `memoryLimit` and the formatter functions of `localization`.
+ * `height`, `autoSize`), `worker`, `memoryLimit`, `interaction` and the formatter functions of `localization`.
  */
 export type ChartStateOptions = DeepPartial<
 	Omit<ChartOptions, (typeof ENVIRONMENT_OPTIONS)[number] | 'localization'> & {

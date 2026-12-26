@@ -1,5 +1,14 @@
 export type { ChartKeyBindings, ChartKeyboardAction } from './input/chart-key-bindings.js';
-export type { ChartApi, ChartError, ChartPointerEvent, LogicalRange, SeriesValue, TimeScaleApi } from './api.js';
+export type {
+	ChartApi,
+	ChartError,
+	ChartPointerEvent,
+	ChartReadoutEvent,
+	LogicalRange,
+	ScreenshotOptions,
+	SeriesValue,
+	TimeScaleApi,
+} from './api.js';
 export { createChart } from './chart.js';
 export type { LineColumns, LinePoint, OhlcBar, OhlcColumns } from './data/input.js';
 export {
@@ -56,6 +65,8 @@ export {
 	themes,
 } from './options.js';
 export type { PriceRange, PriceScaleApi } from './price-axes.js';
+export type { PriceLineApi, PriceLineOptions } from './price-lines.js';
+export type { SeriesMarker, SeriesMarkerShape } from './series-markers.js';
 export type {
 	Datafeed,
 	DatafeedRequest,

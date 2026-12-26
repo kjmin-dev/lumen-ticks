@@ -13,6 +13,74 @@ export interface GuideCodeTabs {
 	solid: string;
 }
 
+/** `code` moved in by `tabs` tabs. */
+const indent = (code: string, tabs: number): string => code.replaceAll(/^(?=.)/gm, '\t'.repeat(tabs));
+
+/**
+ * The four wrappers around the same code: a chart with `options` (an object literal, or empty) whose
+ * series `setup` adds once the chart is there.
+ */
+function wrapped(
+	name: string,
+	options: string,
+	setup: string,
+): Pick<GuideCodeTabs, 'react' | 'vue' | 'svelte' | 'solid'> {
+	const types = options === '' ? 'type ChartApi' : 'type ChartApi, type ChartOptions, type DeepPartial';
+	const constant = options === '' ? '' : `const options: DeepPartial<ChartOptions> = ${options};\n\n`;
+	return {
+		react: `import { LumenChart, ${types} } from '@lumen-ticks/react';
+import { useEffect, useState } from 'react';
+
+${constant}export function ${name}() {
+	const [chart, setChart] = useState<ChartApi | null>(null);
+
+	useEffect(() => {
+		if (chart === null) return;
+${indent(setup, 2)}
+		return () => {
+			for (const series of chart.series()) chart.removeSeries(series);
+		};
+	}, [chart]);
+
+	return <LumenChart ref={setChart}${options === '' ? '' : ' options={options}'} style={{ height: 420 }} />;
+}`,
+		vue: `<script setup lang="ts">
+import { LumenChart, ${types} } from '@lumen-ticks/vue';
+import { onMounted, useTemplateRef } from 'vue';
+
+const chartEl = useTemplateRef<{ chart: ChartApi | null }>('chartEl');
+${constant.trimEnd()}${constant === '' ? '' : '\n'}
+onMounted(() => {
+	const chart = chartEl.value?.chart;
+	if (!chart) return;
+${indent(setup, 1)}
+});
+</script>
+
+<template>
+	<LumenChart ref="chartEl"${options === '' ? '' : ' :options="options"'} style="height: 420px" />
+</template>`,
+		svelte: `<script lang="ts">
+	import { lumenChart, ${types} } from '@lumen-ticks/svelte';
+
+${indent(constant, 1)}	function onReady(chart: ChartApi) {
+${indent(setup, 2)}
+	}
+</script>
+
+<div style="height: 420px" use:lumenChart={{ ${options === '' ? '' : 'options, '}onReady }}></div>`,
+		solid: `import { LumenChart, ${types} } from '@lumen-ticks/solid';
+
+${constant}export function ${name}() {
+	const handleReady = (chart: ChartApi) => {
+${indent(setup, 2)}
+	};
+
+	return <LumenChart class="chart-box"${options === '' ? '' : ' options={options}'} onReady={handleReady} />;
+}`,
+	};
+}
+
 export const GUIDE_EXAMPLES: Readonly<Record<string, readonly GuideCodeTabs[]>> = {
 	themes: [
 		{
@@ -174,6 +242,78 @@ export function SoftwareSafeChart(props: { redraw?: 'auto' | 'full' }) {
 		},
 	],
 
+	'series-types': [
+		{
+			blockIndex: 0,
+			match: "directionOf: 'price'",
+			...wrapped(
+				'SeriesTypesChart',
+				'',
+				`const bars = chart.addSeries('bar', { id: 'price' });
+bars.setData(ohlc);
+const equity = chart.addSeries('area', { topColor: '#2962ff66', bottomColor: '#2962ff00' });
+equity.setData(points);
+const profit = chart.addSeries('baseline', { baseValue: 10_000 });
+profit.setData(points);
+const volume = chart.addSeries('histogram', {
+	priceScaleId: 'volume',
+	color: 'rgba(38, 166, 154, 0.5)',
+	negativeColor: 'rgba(239, 83, 80, 0.5)',
+	directionOf: 'price', // the id of the series whose bars tell the color
+});
+volume.setData(volumes);`,
+			),
+		},
+	],
+	'price-formats': [
+		{
+			blockIndex: 0,
+			match: 'priceFormatter:',
+			...wrapped(
+				'EuroChart',
+				`{
+	localization: {
+		locale: 'de-DE',
+		priceFormatter: (price, { decimals }) => \`\${price.toFixed(decimals)} €\`,
+	},
+}`,
+				`const candles = chart.addSeries('candlestick', { minMove: 0.5 });
+candles.setData(bars);`,
+			),
+		},
+	],
+	markers: [
+		{
+			blockIndex: 0,
+			match: 'candles.setMarkers([',
+			...wrapped(
+				'TradesChart',
+				'',
+				`const candles = chart.addSeries('candlestick');
+candles.setData(bars);
+candles.setMarkers([
+	{ time: entry.time, position: 'below', shape: 'arrowUp', color: '#26a69a', text: 'Buy' },
+	{ time: exit.time, position: 'above', shape: 'arrowDown', color: '#ef5350', text: 'Sell' },
+]);
+candles.createPriceLine({ price: 98.5, color: '#ef5350', title: 'Stop' });`,
+			),
+		},
+	],
+	interaction: [
+		{
+			blockIndex: 0,
+			match: "wheel: 'modifier'",
+			...wrapped(
+				'EmbeddedChart',
+				`{
+	// The page keeps the plain wheel and vertical swipes.
+	interaction: { wheel: 'modifier', verticalSwipe: 'page' },
+}`,
+				`const candles = chart.addSeries('candlestick');
+candles.setData(bars);`,
+			),
+		},
+	],
 	indicators: [
 		{
 			blockIndex: 0,
@@ -1414,7 +1554,7 @@ export function MarkBackendChart(props: { points: ScatterData; grid: HeatmapData
 	events: [
 		{
 			blockIndex: 0,
-			match: "chart.subscribe('crosshairMove'",
+			match: "chart.subscribe('readout'",
 			react: `import { LumenChart, type ChartApi } from '@lumen-ticks/react';
 import { useEffect, useState } from 'react';
 
@@ -1424,7 +1564,7 @@ export function LegendChart() {
 
 	useEffect(() => {
 		if (chart === null) return;
-		const offCrosshair = chart.subscribe('crosshairMove', event => {
+		const offReadout = chart.subscribe('readout', event => {
 			const bar = event.values.get('btc');
 			setLegend(bar && 'close' in bar && event.time !== null ? \`\${formatTime(event.time)} \${bar.close}\` : '');
 		});
@@ -1435,7 +1575,7 @@ export function LegendChart() {
 			if (range !== null) url.searchParams.set('view', \`\${range.from}-\${range.to}\`);
 		});
 		return () => {
-			offCrosshair();
+			offReadout();
 			offClick();
 			offRange();
 		};
@@ -1460,7 +1600,7 @@ onMounted(() => {
 	const chart = chartEl.value?.chart;
 	if (!chart) return;
 	cleanups.push(
-		chart.subscribe('crosshairMove', event => {
+		chart.subscribe('readout', event => {
 			const bar = event.values.get('btc');
 			legend.value = bar && 'close' in bar && event.time !== null ? \`\${formatTime(event.time)} \${bar.close}\` : '';
 		}),
@@ -1491,7 +1631,7 @@ onBeforeUnmount(() => {
 
 	function onReady(chart: ChartApi) {
 		cleanups.push(
-			chart.subscribe('crosshairMove', event => {
+			chart.subscribe('readout', event => {
 				const bar = event.values.get('btc');
 				legend = bar && 'close' in bar && event.time !== null ? \`\${formatTime(event.time)} \${bar.close}\` : '';
 			}),
@@ -1518,7 +1658,7 @@ export function LegendChart() {
 	const [legend, setLegend] = createSignal('');
 
 	const handleReady = (chart: ChartApi) => {
-		const offCrosshair = chart.subscribe('crosshairMove', event => {
+		const offReadout = chart.subscribe('readout', event => {
 			const bar = event.values.get('btc');
 			setLegend(bar && 'close' in bar && event.time !== null ? \`\${formatTime(event.time)} \${bar.close}\` : '');
 		});
@@ -1529,7 +1669,7 @@ export function LegendChart() {
 			if (range !== null) url.searchParams.set('view', \`\${range.from}-\${range.to}\`);
 		});
 		onCleanup(() => {
-			offCrosshair();
+			offReadout();
 			offClick();
 			offRange();
 		});

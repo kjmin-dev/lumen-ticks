@@ -112,6 +112,26 @@ export class PanePrimitives {
 		this.layers.attach(primitive, this.viewFor(this._axes.of(series).id));
 	}
 
+	/**
+	 * Brings primitives of series up to date with what the views do not tell, once the model of a
+	 * frame is computed: a series that moved to another price scale takes its primitives along, and
+	 * markers follow the bars they hang on.
+	 */
+	public followSeries(): void {
+		for (const series of this._series) {
+			if (series.primitives.size === 0) {
+				continue;
+			}
+			const id = this._axes.of(series).id;
+			for (const primitive of series.primitives) {
+				this.layers.moveTo(primitive, this.viewFor(id));
+			}
+			if (series.markerLayer?.moved === true) {
+				this.layers.touch(series.markerLayer);
+			}
+		}
+	}
+
 	public detachFromSeries(series: Series, primitive: PanePrimitive): void {
 		if (series.primitives.delete(primitive)) {
 			this.layers.detach(primitive);

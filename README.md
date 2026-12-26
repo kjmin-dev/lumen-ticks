@@ -33,7 +33,7 @@ Vite `?worker` constructors, `?url` strings, `URL`s, and custom factories all wo
 
 ## Features
 
-Candlestick, line and histogram series on an ordinal time scale, with the data engine in a worker,
+Candlestick, bar, line, area, baseline and histogram series on an ordinal time scale, with the data engine in a worker,
 panning, zooming, live updates, level of detail, a memory limit backed by a datafeed that also takes
 corrections, deletions and resolution changes, indicators (built-in and custom) computed in the
 engine, several price axes with their scale modes, time zones and sessions, drawings and
@@ -51,6 +51,11 @@ Each has a guide:
 - [Drawings](docs/guide/drawings.md): tools, the pointer, events and their JSON.
 - [Primitives and custom renderers](docs/guide/primitives.md): your own drawing code on the pane or instead of a series style.
 - [Save and restore](docs/guide/save-restore.md): the chart's state as versioned JSON.
+- [Series types](docs/guide/series-types.md): candles, bars, lines, areas, baselines and histograms, a volume in the colors of its bars.
+- [Price formats](docs/guide/price-formats.md): thousands separators, compact volumes, your own formatter.
+- [Markers and price lines](docs/guide/markers.md): trades and events on the bars, orders and alerts at a price.
+- [Pointer, wheel and touch](docs/guide/interaction.md): which gestures the chart takes, and which it leaves to the page.
+- [Images of the chart](docs/guide/screenshots.md): the chart as a canvas, for a PNG.
 - [Themes and display options](docs/guide/themes.md): themes, grid, crosshair, watermark, series styles.
 - [Time zones and sessions](docs/guide/time-zones.md): wall-clock axes, trading days, extended hours.
 - [Heatmap and scatter series](docs/guide/heatmap-scatter.md): order books and trades with per-chart WebGL2, WebGPU or Canvas 2D rendering.

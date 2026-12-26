@@ -1,4 +1,4 @@
-import type { ChartPointerEvent, LogicalRange, SeriesValue } from '../api.js';
+import type { ChartPointerEvent, ChartReadoutEvent, LogicalRange, SeriesValue } from '../api.js';
 import type { ChartIndicators } from '../indicators.js';
 import type { Crosshair } from '../model/crosshair.js';
 import type { FrameModel } from '../model/frame-model.js';
@@ -39,6 +39,25 @@ function addValue(values: Map<string, SeriesValue>, key: string, series: Series,
 	);
 }
 
+/** Whether two readouts say the same. */
+function sameReadout(a: ChartReadoutEvent, b: ChartReadoutEvent): boolean {
+	if (a.crosshair !== b.crosshair || a.logical !== b.logical || a.time !== b.time || a.values.size !== b.values.size) {
+		return false;
+	}
+	for (const [id, value] of a.values) {
+		const other = b.values.get(id) as Record<string, number> | undefined;
+		if (other === undefined) {
+			return false;
+		}
+		for (const key of Object.keys(value)) {
+			if ((value as unknown as Record<string, number>)[key] !== other[key]) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 /**
  * The events of the chart and its time scale, and the crosshair the application places.
  *
@@ -50,6 +69,9 @@ function addValue(values: Map<string, SeriesValue>, key: string, series: Series,
 export class ChartEvents {
 	public readonly crosshairMove = new Listeners<ChartPointerEvent>();
 	public readonly click = new Listeners<ChartPointerEvent>();
+	public readonly readout = new Listeners<ChartReadoutEvent>();
+	/** The last `readout` handed out; null has the next frame hand out another. */
+	private _readout: ChartReadoutEvent | null = null;
 	public readonly logicalRange = new Listeners<LogicalRange | null>();
 	public readonly timeRange = new Listeners<TimeRange | null>();
 
@@ -116,6 +138,13 @@ export class ChartEvents {
 		return null;
 	}
 
+	/** Adds a handler of `readout`, which hears of the bar as it is at the end of the next frame. */
+	public subscribeReadout(handler: (event: ChartReadoutEvent) => void): () => void {
+		this._readout = null;
+		this._invalidate(INVALIDATE_CURSOR);
+		return this.readout.add(handler);
+	}
+
 	/** Adds a handler of a change of the visible range; null for another event. */
 	public subscribeRange(event: string, handler: (range: LogicalRange | null) => void): (() => void) | null {
 		if (event === 'visibleLogicalRangeChange') {
@@ -136,6 +165,7 @@ export class ChartEvents {
 	public clear(): void {
 		this.crosshairMove.clear();
 		this.click.clear();
+		this.readout.clear();
 		this.logicalRange.clear();
 		this.timeRange.clear();
 	}
@@ -233,8 +263,11 @@ export class ChartEvents {
 		this._invalidate(INVALIDATE_CURSOR);
 	}
 
-	/** Delivers what changed in this frame: the visible ranges, the crosshair, a click. */
-	public deliver(): void {
+	/**
+	 * Delivers what changed in this frame: the visible ranges, the crosshair, the readout, a click.
+	 * `modelled` says that the frame computed its rows again, so values may differ from before.
+	 */
+	public deliver(modelled: boolean): void {
 		const scale = this._scale;
 		const empty = scale.isEmpty || scale.width <= 0;
 		const from = empty ? NaN : scale.from;
@@ -278,12 +311,71 @@ export class ChartEvents {
 			}
 		}
 
+		if (this.readout.active) {
+			this._deliverReadout(modelled, index);
+		}
+
 		if (this._clicked) {
 			this._clicked = false;
 			if (this.click.active) {
 				this.click.emit(this._event('pointer', this._clickX, this._clickY, true));
 			}
 		}
+	}
+
+	/** Hands out the values at bar `index`, or at the last bar in view for NaN, if they are others than before. */
+	private _deliverReadout(modelled: boolean, index: number): void {
+		const scale = this._scale;
+		const crosshair = index === index;
+		const last = this._readout;
+		let logical: number | null = null;
+		if (!scale.isEmpty) {
+			// Bar `i` begins half a bar left of `i`.
+			const at = crosshair ? index : Math.ceil(scale.to - 0.5 - RANGE_EPSILON);
+			logical = Math.min(scale.end - 1, Math.max(scale.first, at));
+		}
+		if (!modelled && last !== null && last.crosshair === crosshair && last.logical === logical) {
+			return;
+		}
+		const row = logical === null ? -1 : this._rowOf(logical);
+		const time = row < 0 ? NaN : this._model.drawn!.time[row]!;
+		const next: ChartReadoutEvent = {
+			crosshair,
+			logical,
+			time: time === time ? time : null,
+			values: row < 0 ? NO_VALUES : this._valuesAt(row),
+		};
+		if (last === null || !sameReadout(last, next)) {
+			this._readout = next;
+			this.readout.emit(next);
+		}
+	}
+
+	/** Row of bar `index` in the window drawn, or -1. */
+	private _rowOf(index: number): number {
+		const drawn = this._model.drawn;
+		const scale = this._scale;
+		if (drawn === null || index < scale.first || index >= scale.end) {
+			return -1;
+		}
+		const row = Math.floor(index / 2 ** drawn.shift) - drawn.start;
+		return row >= 0 && row < drawn.count ? row : -1;
+	}
+
+	/** The value of every series in a row of the window drawn, by id. */
+	private _valuesAt(row: number): Map<string, SeriesValue> {
+		const values = new Map<string, SeriesValue>();
+		for (const series of this._series) {
+			if (!series.derived) {
+				addValue(values, series.id, series, row);
+			}
+		}
+		for (const indicator of this._indicators.list) {
+			for (const output of indicator.outputList) {
+				addValue(values, `${indicator.id}.${output.name}`, output.series, row);
+			}
+		}
+		return values;
 	}
 
 	/** What an event at `(x, y)` carries, from the rows this frame drew. */
@@ -297,24 +389,12 @@ export class ChartEvents {
 			return { source, point, logical: null, time: null, values: NO_VALUES };
 		}
 		const index = Math.round(scale.xToLogical(x));
-		const drawn = this._model.drawn;
-		const row = drawn === null ? -1 : Math.floor(index / 2 ** drawn.shift) - drawn.start;
-		if (drawn === null || index < scale.first || index >= scale.end || row < 0 || row >= drawn.count) {
+		const row = this._rowOf(index);
+		if (row < 0) {
 			return { source, point, logical: index, time: null, values: NO_VALUES };
 		}
-		const time = drawn.time[row]!;
-		const values = new Map<string, SeriesValue>();
-		for (const series of this._series) {
-			if (!series.derived) {
-				addValue(values, series.id, series, row);
-			}
-		}
-		for (const indicator of this._indicators.list) {
-			for (const output of indicator.outputList) {
-				addValue(values, `${indicator.id}.${output.name}`, output.series, row);
-			}
-		}
-		return { source, point, logical: index, time: time === time ? time : null, values };
+		const time = this._model.drawn!.time[row]!;
+		return { source, point, logical: index, time: time === time ? time : null, values: this._valuesAt(row) };
 	}
 
 	/** Finds the times at the edges of the pane, without allocating. */

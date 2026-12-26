@@ -158,6 +158,24 @@ export interface ChartPointerEvent {
 	values: ReadonlyMap<string, SeriesValue>;
 }
 
+/** What a legend shows (see the `readout` event). */
+export interface ChartReadoutEvent {
+	/** Whether the bar is the one under the crosshair rather than the last one in view. */
+	crosshair: boolean;
+	/** The bar's index, null without bars. */
+	logical: number | null;
+	/** Its time (UTC milliseconds); null where none is held. */
+	time: number | null;
+	/** The value of every series there, as in `ChartPointerEvent.values`. */
+	values: ReadonlyMap<string, SeriesValue>;
+}
+
+/** Options of `ChartApi.takeScreenshot`. */
+export interface ScreenshotOptions {
+	/** Include the crosshair with its labels, if it is shown. Default: false. */
+	crosshair?: boolean;
+}
+
 export interface ChartApi {
 	/**
 	 * Merges options, including nested ones: `{ grid: { vertLines: { visible: false } } }` changes
@@ -273,6 +291,13 @@ export interface ChartApi {
 	 */
 	subscribe(event: 'crosshairMove', handler: (event: ChartPointerEvent) => void): () => void;
 	/**
+	 * Calls `handler` with the values under the crosshair, or without one those of the last bar in
+	 * view, once per frame in which they changed: the crosshair moved to another bar or away, a tick
+	 * changed the bar, the view moved, a series came or went. Once at the end of the next frame
+	 * after subscribing. For a legend that is also right while the pointer rests on a live bar.
+	 */
+	subscribe(event: 'readout', handler: (event: ChartReadoutEvent) => void): () => void;
+	/**
 	 * Calls `handler` for a press and release of the primary button, or a tap, in the pane that did
 	 * not move (a drag pans instead) and that no drawing took: not one that selects or moves a
 	 * drawing, or places a point of a drawing tool.
@@ -290,7 +315,7 @@ export interface ChartApi {
 	clearCrosshairPosition(): void;
 	/**
 	 * The state of the chart as plain JSON: what was configured, without bars. It holds the options
-	 * applied (not the size, `worker`, `memoryLimit`, `markRenderer`, accessibility settings or formatter functions), the series and indicators
+	 * applied (not the size, `worker`, `memoryLimit`, `markRenderer`, `interaction`, accessibility settings or formatter functions), the series and indicators
 	 * with their ids and options, the drawings, and the view: the times at the edges of the pane and
 	 * the range of every price scale that does not autoscale. Reads only; nothing is drawn for it.
 	 */
@@ -301,7 +326,7 @@ export interface ChartApi {
 	 * chart does not know, a reference to a series that would not be there) throws before anything
 	 * changes.
 	 *
-	 * - Options replace those applied before; the size, `worker`, `memoryLimit`, `markRenderer`, accessibility settings and the formatter
+	 * - Options replace those applied before; the size, `worker`, `memoryLimit`, `markRenderer`, `interaction`, accessibility settings and the formatter
 	 *   functions of `localization` stay as they are.
 	 * - Series are matched by `id` and type: one the chart has keeps its bars, datafeed, renderer and
 	 *   primitives and takes the state's options; one it lacks is added without bars (find it with
@@ -317,6 +342,13 @@ export interface ChartApi {
 	 * rest of the chart stays as it is.
 	 */
 	restoreState(state: ChartState, selection?: ChartStateSelection): void;
+	/**
+	 * The chart as it is now, on a canvas of its own in device pixels: series, axes, drawings, markers
+	 * and labels, without the crosshair unless asked for. Changes that wait for a frame are drawn
+	 * first; data still on its way to the chart is not in it (await `whenIdle` before). Export it
+	 * with `toBlob` or `toDataURL`.
+	 */
+	takeScreenshot(options?: ScreenshotOptions): HTMLCanvasElement;
 	/** Removes the chart from the DOM and releases its resources. */
 	destroy(): void;
 }
