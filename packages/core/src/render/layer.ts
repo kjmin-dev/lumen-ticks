@@ -23,9 +23,24 @@ export class Layer {
 		this.ctx = canvas.getContext('2d', { alpha: !opaque });
 	}
 
-	/** Moves and sizes the canvas. Returns true if the bitmap was reallocated (and so cleared). */
+	/**
+	 * Moves and sizes the canvas. Returns true if the bitmap was reallocated (and so cleared).
+	 *
+	 * The edges go to whole device pixels first, from the edges asked for, so neighboring layers still
+	 * meet. At a fractional pixel ratio a canvas of whole CSS pixels ends inside a device pixel: the
+	 * browser then snaps it to one pixel more or less than its bitmap, depending on where the chart is
+	 * on the page, and scales the bitmap to fit, which blurs every candle.
+	 */
 	public place(left: number, top: number, width: number, height: number, pixelRatio: number): boolean {
 		const style = this.canvas.style;
+		const deviceLeft = Math.round(left * pixelRatio);
+		const deviceTop = Math.round(top * pixelRatio);
+		const bitmapWidth = Math.max(1, Math.round((left + width) * pixelRatio) - deviceLeft);
+		const bitmapHeight = Math.max(1, Math.round((top + height) * pixelRatio) - deviceTop);
+		left = deviceLeft / pixelRatio;
+		top = deviceTop / pixelRatio;
+		width = bitmapWidth / pixelRatio;
+		height = bitmapHeight / pixelRatio;
 		if (left !== this._left || top !== this._top) {
 			this._left = left;
 			this._top = top;
@@ -38,8 +53,6 @@ export class Layer {
 			style.width = `${width}px`;
 			style.height = `${height}px`;
 		}
-		const bitmapWidth = Math.max(1, Math.round(width * pixelRatio));
-		const bitmapHeight = Math.max(1, Math.round(height * pixelRatio));
 		if (bitmapWidth === this.width && bitmapHeight === this.height) {
 			return false;
 		}
