@@ -475,6 +475,25 @@ export function priceExtent(price: Float64Array, from: number, to: number, out: 
 	out.high = high;
 }
 
+/**
+ * The lowest price above 0 of points `[from, to)`, for a logarithmic scale; Infinity without one. With
+ * `bounds`, of the cells of a coarse level, whose lowest price is at or below 0 where their points
+ * reach across it: then their highest counts.
+ */
+export function lowestPositive(price: Float64Array, bounds: Float64Array | null, from: number, to: number): number {
+	let low = Infinity;
+	for (let i = from; i < to; i++) {
+		let p = bounds === null ? price[i]! : bounds[i * 4 + 2]!;
+		if (bounds !== null && !(p > 0)) {
+			p = bounds[i * 4 + 3]!;
+		}
+		if (p > 0 && p < low) {
+			low = p;
+		}
+	}
+	return low;
+}
+
 /** Lowest `pMin` and highest `pMax` across coarse scatter cell bounds `[from, to)`, into `out`. */
 export function boundsPriceExtent(
 	bounds: Float64Array,

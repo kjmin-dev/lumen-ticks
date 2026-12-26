@@ -106,6 +106,11 @@ function grid(columns: number, rows: number, value: (c: number, r: number) => nu
 	return { priceStart: 90, priceStep: 1, rows, time, values };
 }
 
+/** A point a minute, from the first minute on, at each of `prices`. */
+function minutely(prices: number[]): { time: number; price: number }[] {
+	return prices.map((price, i) => ({ time: i * MINUTE, price }));
+}
+
 /** `n` points a bar apart from bar 120, all at `price`. */
 function level(n: number, price: number): { time: number; price: number }[] {
 	return Array.from({ length: n }, (_, i) => ({ time: (120 + i) * MINUTE, price }));
@@ -329,6 +334,63 @@ describe('heatmap and scatter series on a chart', () => {
 		heat.setData({ ...book, priceStart: 100 });
 		await t.settle();
 		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 0, to: 10 });
+	});
+
+	it('fits a logarithmic scale to the prices it can show', async () => {
+		t.chart.applyOptions({ priceScale: { mode: 'logarithmic' } });
+		const scatter = t.chart.addSeries('scatter', { timeline: true });
+		scatter.setData(minutely([10, 0, -5, 1000]));
+		await t.settle();
+		const range = scatter.priceScale().getVisibleRange()!;
+		expect([range.from, range.to].map(Math.round)).toEqual([10, 1000]);
+		expect(t.lit().length).toBe(18);
+		// Nothing it can show: the range stays.
+		scatter.setData(minutely([0, -5]));
+		await t.settle();
+		expect(scatter.priceScale().getVisibleRange()).toEqual(range);
+
+		// A book whose grid starts at 0, alone on a scale of its own.
+		const heat = t.chart.addSeries('heatmap', { timeline: true, priceScaleId: 'book' });
+		t.chart.priceScale('book').applyOptions({ mode: 'logarithmic' });
+		heat.setData({ ...grid(4, 20, () => 1, 0), priceStart: 0, priceStep: 5 });
+		await t.settle();
+		const book = heat.priceScale().getVisibleRange()!;
+		expect([book.from, book.to].map(Math.round)).toEqual([5, 100]);
+		expect(heat.drawn().marks).toBe(80);
+	});
+
+	it('finds the lowest price above 0 among many points', async () => {
+		t.chart.applyOptions({ priceScale: { mode: 'logarithmic' } });
+		const scatter = t.chart.addSeries('scatter', { timeline: true, pointSize: 1 });
+		const n = 20_000;
+		const price = Float64Array.from({ length: n }, (_, i) => (i === 9000 ? 0 : i === 9001 ? 2 : i === 15_000 ? 3 : 50));
+		scatter.setData({ time: price.map((_, i) => i * 100), price });
+		t.chart.timeScale().fitContent();
+		await t.settle();
+		const range = scatter.priceScale().getVisibleRange()!;
+		expect([range.from, range.to].map(Math.round)).toEqual([2, 50]);
+	});
+
+	it.each(['percentage', 'indexed'] as const)('draws marks without bars on a scale that is %s', async mode => {
+		t.chart.applyOptions({ priceScale: { mode } });
+		const at100 = mode === 'indexed' ? 100 : 0;
+		const scatter = t.chart.addSeries('scatter', { timeline: true });
+		scatter.setData(minutely([100, 110, 90]));
+		await t.settle();
+		// Relative to the first point in view.
+		const range = scatter.priceScale().getVisibleRange()!;
+		expect([range.from, range.to].map(Math.round)).toEqual([at100 - 10, at100 + 10]);
+		expect(t.lit().length).toBe(27);
+		expect(scatter.coordinateToPrice(scatter.priceToCoordinate(105)!)).toBeCloseTo(105);
+		t.chart.removeSeries(scatter);
+
+		// A book, relative to the middle of its first column in view.
+		const heat = t.chart.addSeries('heatmap', { timeline: true });
+		heat.setData({ ...grid(4, 20, () => 1, 0), priceStart: 190, priceStep: 1 });
+		await t.settle();
+		const book = heat.priceScale().getVisibleRange()!;
+		expect([book.from, book.to].map(Math.round)).toEqual([at100 - 5, at100 + 5]);
+		expect(heat.drawn().marks).toBe(80);
 	});
 
 	it('leaves the scale of bars that are out of view to them', async () => {

@@ -351,8 +351,14 @@ export class ChartMarks implements MarkSeriesHost {
 			series.viewPriceStep =
 				priceScale.hasRange && priceScale.mode === 'normal' ? 1 / Math.abs(priceScale.scale * ratio) : 0;
 			this.request(series);
+			const base = priceScale.base;
+			if (base !== base && (priceScale.mode === 'percentage' || priceScale.mode === 'indexed')) {
+				// No bars in view give the scale the price its values are relative to.
+				const price = series.basePrice();
+				priceScale.base = price === 0 ? Number.NaN : price;
+			}
 			if (options.autoscale) {
-				series.extent(extent);
+				series.extent(extent, priceScale.mode === 'logarithmic');
 				include(axis, extent.low, extent.high);
 			} else {
 				fallback = true;
@@ -370,7 +376,7 @@ export class ChartMarks implements MarkSeriesHost {
 				}
 				const axis = this._axes.get(series.scaleId);
 				if (!(axis.low <= axis.high) && (!axis.scale.hasRange || !this._followed(axis))) {
-					series.extent(extent);
+					series.extent(extent, axis.scale.mode === 'logarithmic');
 					include(axis, extent.low, extent.high);
 				}
 			}
@@ -452,8 +458,8 @@ function include(axis: PriceAxis, low: number, high: number): void {
 	if (mode === 'normal') {
 		axis.include(low, high);
 	} else if (mode === 'logarithmic') {
-		if (high > 0) {
-			axis.include(low > 0 ? Math.log10(low) : Number.NaN, Math.log10(high));
+		if (low > 0) {
+			axis.include(Math.log10(low), Math.log10(high));
 		}
 	} else {
 		const base = scale.base;
