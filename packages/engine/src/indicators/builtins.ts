@@ -6,6 +6,7 @@ import {
 	highestKernel,
 	lowestKernel,
 	macdKernel,
+	obvKernel,
 	rsiKernel,
 	smaKernel,
 	stochasticKernel,
@@ -172,6 +173,17 @@ export const lowest: IndicatorDefinition = {
 	warmup: window(0),
 };
 
+export const obv: IndicatorDefinition = {
+	name: 'obv',
+	inputs: ['close', 'volume'],
+	outputs: [{ name: 'value', color: '#2962ff' }],
+	params: [],
+	kernel: obvKernel,
+	stateSize: constant(3),
+	lookback: constant(0),
+	warmup: constant(0),
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -185,4 +197,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	vwap,
 	highest,
 	lowest,
+	obv,
 ];

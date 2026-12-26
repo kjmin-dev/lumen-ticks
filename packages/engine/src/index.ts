@@ -42,6 +42,7 @@ export {
 	highest,
 	lowest,
 	macd,
+	obv,
 	rsi,
 	sma,
 	stochastic,

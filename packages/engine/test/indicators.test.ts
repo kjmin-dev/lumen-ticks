@@ -9,6 +9,7 @@ import {
 	highest,
 	lowest,
 	macd,
+	obv,
 	resolveParams,
 	rsi,
 	sma,
@@ -222,6 +223,15 @@ function vwapRef(
 	return out;
 }
 
+function obvRef(c: number[], v: number[]): number[] {
+	const rows = c.map((_, i) => i).filter(i => !isNaN(c[i]!) && !isNaN(v[i]!));
+	const out = c.map(() => NaN);
+	rows.forEach((row, k) => {
+		out[row] = k === 0 ? 0 : out[rows[k - 1]!]! + Math.sign(c[row]! - c[rows[k - 1]!]!) * v[row]!;
+	});
+	return out;
+}
+
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
 
 interface Bars {
@@ -362,6 +372,12 @@ describe('indicator kernels against brute force', () => {
 					expect([...run(lowest, { period }, [data.l], first)[0]!]).toEqual(extremeRef(data.l, period, false));
 				}
 			});
+
+			it('obv', () => {
+				const output = run(obv, {}, [data.c, data.v], first)[0]!;
+				// Whole volumes: the sum is exact.
+				expect(mismatch(output, obvRef(data.c, data.v), 0)).toBeNull();
+			});
 		});
 	}
 
@@ -408,6 +424,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[obv, {}, [clean.c, clean.v]],
 		];
 		for (const [definition, values, inputs] of cases) {
 			const params = resolveParams(definition.params, values);

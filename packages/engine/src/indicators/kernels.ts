@@ -622,3 +622,34 @@ export function vwapKernel(
 	state[2] = weighted;
 	state[3] = volume;
 }
+
+/**
+ * On-balance volume: a running sum of volume, added when the close is above the one before and taken
+ * away when it is below. The first bar counts as 0. Inputs: close, volume. Cumulative; a missing bar
+ * is left out, and the next close compares with the last one there was. State: started, sum,
+ * previous close.
+ */
+export function obvKernel(buffer: Float64Array, offset: number, length: number, state: Float64Array): void {
+	const stride = buffer.length / 3;
+	let total = state[1]!;
+	let previous = state[2]!;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const close = buffer[r]!;
+		const volume = buffer[stride + r]!;
+		if (close - close !== 0 || volume - volume !== 0) {
+			buffer[2 * stride + r] = NaN;
+			continue;
+		}
+		if (state[0] === 0) {
+			state[0] = 1;
+		} else if (close > previous) {
+			total += volume;
+		} else if (close < previous) {
+			total -= volume;
+		}
+		previous = close;
+		buffer[2 * stride + r] = total;
+	}
+	state[1] = total;
+	state[2] = previous;
+}

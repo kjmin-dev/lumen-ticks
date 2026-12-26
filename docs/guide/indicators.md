@@ -53,6 +53,7 @@ the same bits as a full computation.
 | `vwap`       | `high`, `low`, `close`, `volume`, `time` | `anchor` 86400000, `offset` 0          | `value`                       |
 | `highest`    | `high`                                   | `period` 20                            | `value`                       |
 | `lowest`     | `low`                                    | `period` 20                            | `value`                       |
+| `obv`        | `close`, `volume`                        |                                        | `value`                       |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -62,6 +63,16 @@ at 23:00 UTC, or `{ anchor: 7 * 86_400_000, offset: 4 * 86_400_000 }` for weeks 
 was a Thursday). It is a fixed offset and does not follow daylight saving time: a session that opens
 at 17:00 in New York is at 22:00 UTC in winter and 21:00 in summer, so set it again when the clocks
 change, or for the dates in view.
+
+**On-balance volume** adds the volume of a bar that closes above the one before and takes away that of
+one that closes below. It counts from the first bar loaded, which is 0, so prepending history moves
+the whole line; its shape is what counts.
+
+**What a correction costs.** Correcting an older bar recomputes an indicator from there on until its
+values no longer depend on it, which takes a few milliseconds at most for those with a window and for
+exponential averages. `obv`, like `vwap` with `anchor: 0`, never forgets a bar: correcting one far back,
+removing the oldest or prepending history recomputes it over the whole history, in the background.
+That is about 10 ms for a million bars. Ticks cost the same as with any other.
 
 ## Histograms of your own data
 
