@@ -130,6 +130,11 @@ export class MarksWindow {
 	/** The data was replaced: the rows held are shown until the new ones arrive, and asked for again. */
 	public invalidate(): void {
 		this._stale = true;
+		if (this._loading) {
+			// The answer on its way is made of the old data, and taking it would end the wait for the new:
+			// the view is asked for again at once, and the answer to that supersedes it.
+			this._requestAt = -Infinity;
+		}
 	}
 
 	public clearDirty(): void {

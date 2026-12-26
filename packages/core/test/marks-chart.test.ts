@@ -106,6 +106,11 @@ function grid(columns: number, rows: number, value: (c: number, r: number) => nu
 	return { priceStart: 90, priceStep: 1, rows, time, values };
 }
 
+/** `n` points a bar apart from bar 120, all at `price`. */
+function level(n: number, price: number): { time: number; price: number }[] {
+	return Array.from({ length: n }, (_, i) => ({ time: (120 + i) * MINUTE, price }));
+}
+
 describe('heatmap and scatter series on a chart', () => {
 	let t: MarksChart;
 
@@ -295,6 +300,20 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(t.chart.priceScale('book').getVisibleRange()).toEqual({ from: 90, to: 290 });
 		expect(t.chart.priceScale().getVisibleRange()).toEqual(before);
 		expect(t.lit().length).toBeGreaterThan(0);
+	});
+
+	it('shows the data set last, whatever was asked for before it', async () => {
+		await withBars();
+		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
+		scatter.setData(level(20, 95));
+		await t.settle();
+		expect(t.lit().length).toBe(20);
+		// The second call comes before the rows the first one asked for.
+		scatter.setData(level(30, 100));
+		scatter.setData(level(40, 105));
+		await t.settle();
+		expect(t.lit().length).toBe(40);
+		expect(new Set(t.lit().map(([, y]) => y))).toEqual(new Set([Math.round(scatter.priceToCoordinate(105)!)]));
 	});
 
 	it('adds an appended point to the picture without drawing the layers of the bars again', async () => {

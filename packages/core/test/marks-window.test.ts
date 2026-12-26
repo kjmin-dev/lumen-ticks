@@ -131,6 +131,22 @@ describe('MarksWindow', () => {
 		expect([...window.time]).toEqual([1001, 1002]);
 	});
 
+	it('asks again for replaced data while a request is out, and drops the answer made of the old', () => {
+		const window = held({ time: Float64Array.of(10, 20, 30), total: 9 });
+		// The view moved, then `setData` came before the answer.
+		expect(window.plan(200, 300, 1, 0, 1000, 1, 0)).not.toBeNull();
+		window.sent(6, 0);
+		window.invalidate();
+		const request = window.plan(200, 300, 1, 0, 1000, 1, 1)!;
+		expect([request.generation, request.heldLevel]).toEqual([-1, -1]);
+		window.sent(7, 1);
+		expect(window.apply(update({ request: 6, time: Float64Array.of(210) }))).toBe(false);
+		// Still waiting for the new data: nothing more to ask meanwhile.
+		expect(window.plan(200, 300, 1, 0, 1000, 1, 2)).toBeNull();
+		expect(window.apply(update({ request: 7, generation: 2, time: Float64Array.of(250) }))).toBe(true);
+		expect([...window.time]).toEqual([250]);
+	});
+
 	it('gives up on a request that was never answered', () => {
 		const window = new MarksWindow();
 		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).not.toBeNull();
