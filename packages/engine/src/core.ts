@@ -2227,6 +2227,10 @@ export class EngineCore {
 			// over what is left (one that reads only other series too, since the timeline starts or ends
 			// elsewhere), and its values stay on screen until then.
 			this._indicators.rowsRemoved();
+			// They start over, and the rows they were reading may be among those removed: the next
+			// command would look for chunks that are gone.
+			this._readFrom = NaN;
+			this._readTo = NaN;
 		}
 		event.stale = true;
 	}
