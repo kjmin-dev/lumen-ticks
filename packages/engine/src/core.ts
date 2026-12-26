@@ -961,8 +961,11 @@ export class EngineCore {
 				const lo = Math.max(main.first, this._mainIndex(store.firstTime()));
 				const hi = this._mainIndex(oldFirstTime) + 1;
 				yield* this._refreshSliced(state.pyramid, state, lo, hi);
+				if (hi > lo) {
+					// Main rows from `hi` on hold the bars they held, as old rows do after a main prepend.
+					this._indicators.seriesPrepended(state.id, hi);
+				}
 			}
-			this._indicators.seriesChanged(state.id);
 			event.stale = true;
 		}
 	}
@@ -2224,12 +2227,14 @@ export class EngineCore {
 		if (plan.mode === 'middle') {
 			this._rebase(event);
 		} else {
-			// Indexes stay, but the first or the last bars are gone: every indicator is computed again
-			// over what is left (one that reads only other series too, since the timeline starts or ends
-			// elsewhere), and its values stay on screen until then.
-			this._indicators.rowsRemoved();
-			// They start over, and the rows they were reading may be among those removed: the next
-			// command would look for chunks that are gone.
+			// Indexes stay, but the first or the last bars are gone: every indicator is computed again as
+			// far as that changes it (one that reads only other series too, since the timeline starts or
+			// ends elsewhere).
+			this._specs.clear();
+			this._indicators.rowsRemoved(this._specs);
+			this._emit(event);
+			// Recomputations start over, and the rows they were reading may be among those removed: the
+			// next command would look for chunks that are gone.
 			this._readFrom = NaN;
 			this._readTo = NaN;
 		}
@@ -2260,9 +2265,9 @@ export class EngineCore {
 
 	/** Cuts every level of every pyramid to the buckets of main rows `[first, end)`. */
 	private _truncateLevels(first: number, end: number): void {
-		truncatePyramid(this._time, first, end);
+		this._time.truncate(first, end);
 		for (const state of this._series.values()) {
-			truncatePyramid(state.pyramid, first, end);
+			state.pyramid.truncate(first, end);
 		}
 	}
 
@@ -3731,14 +3736,6 @@ function evictedRows(store: ChunkedStore, from: number, to: number): number {
 		}
 	}
 	return rows;
-}
-
-/** Cuts every level of a pyramid to the buckets of main rows `[first, end)`. */
-function truncatePyramid(pyramid: Pyramid, first: number, end: number): void {
-	for (let level = 1; level <= pyramid.levels.length; level++) {
-		const shift = levelShift(level);
-		pyramid.levels[level - 1]!.truncate(first >> shift, ((end - 1) >> shift) + 1);
-	}
 }
 
 /** Removes the entries of a list that match, keeping the order of the others. */

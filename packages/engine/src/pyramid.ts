@@ -55,6 +55,14 @@ export class Pyramid {
 		}
 	}
 
+	/** Cuts every level to the buckets of main rows `[first, end)`. */
+	public truncate(first: number, end: number): void {
+		for (let level = 1; level <= this.levels.length; level++) {
+			const shift = levelShift(level);
+			this.levels[level - 1]!.truncate(first >> shift, ((end - 1) >> shift) + 1);
+		}
+	}
+
 	/** Adds an empty level above the current top one. */
 	public addLevel(first: number): ChunkedStore {
 		const level = new ChunkedStore(this.aggregates.length, LEVEL_CHUNK_SHIFT);

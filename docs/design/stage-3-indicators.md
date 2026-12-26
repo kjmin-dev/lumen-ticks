@@ -82,9 +82,10 @@ carry after the second-to-last row.
   per row in bulk, O(window) for one row), and Stochastic sums its short averages in window order,
   so their bits do not depend on how rows are sliced either.
 - A new bar first commits the previous one.
-- A correction of an older bar rewinds to the checkpoint of its chunk and recomputes from there,
-  in place, if at most four chunks follow and their rows are held. Otherwise it starts a full
-  recomputation.
+- A correction of an older bar rewinds to the checkpoint of its chunk and recomputes from there, in
+  place, up to the first chunk boundary behind it where the computation is back in the state it had
+  (see "Where a recomputation stops" below). If that takes more than four chunks, or rows that are
+  not held, the live values stay as they were and a full recomputation starts.
 - The changed rows, and the bucket of every level holding them, go into the tick's patch: one
   message for bars and indicators, as section 3 asks.
 
@@ -118,6 +119,8 @@ indicator in full; a prepend recomputes it as far as the new history changes it.
   so a prepend costs about the new rows plus a chunk, not the whole history; a running sum from the
   first bar never converges and is recomputed in full. Kernels therefore keep in their state only
   what later rows depend on (the built-ins clear their seeding sums once seeded).
+- Prepending to another series than the main one changes the main rows up to the one its old first
+  bar belongs to, and its readers follow that as they follow a prepend to the main series.
 - An indicator that reads another decides what to recompute when its job starts, after the jobs of
   its inputs: its inputs are unchanged from where the indicators it reads stopped changing.
 - The main-thread engine runs these jobs in message tasks, like commands, not in idle time: their
@@ -125,6 +128,23 @@ indicator in full; a prepend recomputes it as far as the new history changes it.
 - In a worker shared by several charts (section 3), these jobs are part of each engine's background
   work: engines take turns, and none runs while an engine has a command waiting. What a turn
   finished goes out as a notice tagged with that engine's id.
+
+**Where a recomputation stops** ([measurements](../benchmarks/indicator-recompute.md)). A
+prepend stopped where the rows behind it cannot differ from the start. Corrections, bars removed at
+either end and history prepended to another series recomputed everything until the same rule was
+applied to them:
+
+- The rule needs a chunk boundary and a row from which the inputs are unchanged. A windowed kernel
+  starts every chunk with zero state, so it is there once its window lies in unchanged rows. Any
+  other is there when its state and carry equal, bit for bit, the checkpoint kept at that boundary.
+- It asks nothing of a kernel that the contract does not: the same buffer, state and parameters give
+  the same bits. A custom kernel whose state never comes back to what it was (a count of bars, a sum
+  since the first one) never meets it and is recomputed in full, after an attempt over four chunks.
+- That attempt keeps its rows aside and writes them only when it succeeds, so nothing is shown half
+  recomputed.
+- Tested with every built-in and with custom kernels of each kind against a computation from scratch,
+  bit for bit, over random ticks, corrections, removals and prepends
+  (`indicator-recompute.fuzz.test.ts`), and by the number of rows kernels compute.
 
 **Notices.** The protocol gains an event that answers no command: values swapped in (the windows
 held are stale, and the latest values come as patches), plugin modules loaded, or rows a
@@ -153,13 +173,14 @@ toward the limit.
 **Changes of history** (stage 2 follow-ups, section 8).
 
 - A correction is a tick on an older bar, also when it waited for its bar to come back or the bar
-  came back changed at the source, and follows the rule above: in place when recent, a full
-  recomputation otherwise.
+  came back changed at the source, and is recomputed as one.
 - Removing bars of another series changes the values merged into the main rows those bars belonged
   to, and is handled like a correction of those rows.
-- Removing bars at either end of the main series leaves the other indexes as they are: every
-  indicator is recomputed in the background, and the values on screen stay until then. Removing
-  bars in its middle re-bases indexes, which drops the values and recomputes them, as a new history
+- Removing bars at either end of the main series leaves the other indexes as they are. At the tail
+  the values left are right, and the state behind the bar that is now the last one is computed again
+  from the checkpoint of its chunk, with the command. At the head they are recomputed in the
+  background as after a prepend, from the new first bar to where they stop changing, and the values
+  on screen stay until then. Removing bars in its middle re-bases indexes, which drops the values and recomputes them, as a new history
   does.
 - A computation starts at the main timeline's first row, which is no longer 0 once bars were removed
   at the head. Slices follow the chunks, so a computation from scratch that should give the same
