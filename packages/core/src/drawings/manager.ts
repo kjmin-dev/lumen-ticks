@@ -8,6 +8,7 @@ import {
 	type DrawingEvent,
 	type DrawingInput,
 	type DrawingOptions,
+	type DrawingPoint,
 	type DrawingState,
 	type DrawingStateEvent,
 	type DrawingType,
@@ -59,6 +60,35 @@ const DRAGGING = 4;
 
 type Handler = (drawing: DrawingApi | null) => void;
 
+/** How far a copy is from its original, in CSS pixels each way: enough to tell the two apart. */
+const COPY_OFFSET = 20;
+
+/** The drawings copied last with the keyboard, for every chart of the page. */
+let copied: DrawingState[] = [];
+/** How often they were pasted. */
+let pastes = 0;
+
+/** A drawing that is moved, and where its points were before. */
+class Grip {
+	public readonly times: Float64Array;
+	public readonly prices: Float64Array;
+	public readonly logical: Float64Array;
+	/** Where the move puts the points: time and price of each. */
+	public readonly targets: Float64Array;
+
+	public constructor(public readonly drawing: Drawing) {
+		this.times = drawing.times.slice();
+		this.prices = drawing.prices.slice();
+		this.logical = drawing.logical.slice();
+		this.targets = new Float64Array(2 * drawing.count);
+	}
+
+	/** The points before the move. */
+	public points(): DrawingPoint[] {
+		return Array.from(this.times, (time, k) => ({ time, price: this.prices[k]! }));
+	}
+}
+
 /**
  * The drawings of a chart: the API, the events, and the pointer and keyboard interaction that
  * creates and edits them. Each drawing is a pane primitive in the drawings layer; the one being
@@ -102,12 +132,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	/** The drawing pressed, and the handle being dragged (`1 + k`, see `Drawing.moveHandle`) or its body (0). */
 	private _pressedDrawing: Drawing | null = null;
 	private _dragHit = HIT_BODY;
-	/** Points before the drag, to move from and to restore on Escape. */
-	private _startTimes = new Float64Array(3);
-	private _startPrices = new Float64Array(3);
-	private _startLogical = new Float64Array(3);
-	/** Where a drag puts the points: time and price of each. */
-	private readonly _targets = new Float64Array(6);
+	/** Where the drawing pressed was before, to move from and to put it back on Escape. */
+	private _grip: Grip | null = null;
 	private _zMin = 0;
 	private _zMax = 0;
 	/** Taken by `Drawing.update` for a drawing on the overlay, whose bounds nothing reads. */
@@ -213,6 +239,15 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			this.remove(drawing);
 		}
 		this._history.end();
+	}
+
+	public duplicate(drawing: DrawingApi | string): DrawingApi {
+		const id = typeof drawing === 'string' ? drawing : drawing.id;
+		const original = this._byId.get(id);
+		if (original === undefined || (typeof drawing !== 'string' && drawing !== original)) {
+			throw new Error(`lumen-ticks: there is no drawing with id "${id}" to duplicate`);
+		}
+		return this._copy(original.toJSON());
 	}
 
 	public undo(): boolean {
@@ -491,7 +526,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._editing = null;
 		this._pressLogical = entry.view.xToLogical(x);
 		this._pressPrice = entry.view.yToPrice(y);
-		this._remember(drawing);
+		this._grip = new Grip(drawing);
 		this._pressedDrawing = drawing;
 		return true;
 	}
@@ -624,7 +659,15 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		if (letter === 'z') {
 			return shift ? this.redo() : this.undo();
 		}
-		return letter === 'y' && !shift && this.redo();
+		if (shift) {
+			return false;
+		}
+		if (letter === 'c' && this._selected !== null) {
+			copied = [this._selected.toJSON()];
+			pastes = 0;
+			return true;
+		}
+		return letter === 'y' ? this.redo() : letter === 'v' && this._paste();
 	}
 
 	/**
@@ -725,6 +768,44 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 					zIndex: drawing.zIndex,
 					seq: this._host.layers.entryOf(drawing)!.seq,
 				};
+	}
+
+	/** Adds a copy of a drawing on top of the others, `steps` times the offset beside the original. */
+	private _copy(original: DrawingState, steps = 1): Drawing {
+		const view = this._viewOf(original.priceScaleId);
+		const drawing = new Drawing(this, Drawing.stateOf({ ...original, id: '', zIndex: this._zMax + 1 }));
+		for (let k = 0; k < drawing.count; k++) {
+			drawing.logical[k] = this._host.times.lookup(drawing.times[k]!);
+		}
+		// Towards the side with more room, so the copy of a drawing at an edge is not out of view.
+		const x = view.logicalToX(drawing.logical[0]!);
+		const y = view.priceToY(drawing.prices[0]!);
+		const offset = steps * COPY_OFFSET;
+		const bars = Math.max(steps, Math.round(offset / view.barSpacing));
+		// Before a frame has shown the scale there are no pixels to go by: the copy lies on the original.
+		this._place(new Grip(drawing), x > view.width / 2 ? -bars : bars, y > view.height / 2 ? -offset : offset);
+		this._history.begin();
+		this._history.touch(drawing);
+		this._attach(drawing, view);
+		this._emit('created', drawing);
+		this._history.end();
+		return drawing;
+	}
+
+	/** Adds the drawings copied last, each time further from where they were, so none hides another. */
+	private _paste(): boolean {
+		if (copied.length === 0 || this._tool !== null || this._state !== IDLE) {
+			return false;
+		}
+		pastes++;
+		const pasted: Drawing[] = [];
+		this.batch(() => {
+			for (const state of copied) {
+				pasted.push(this._copy(state, pastes));
+			}
+		});
+		this._select(pasted.at(-1)!);
+		return true;
 	}
 
 	/** Drops the drag in progress or the drawing being placed. Returns whether there was one. */
@@ -981,14 +1062,6 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._host.invalidateOverlay();
 	}
 
-	private _remember(drawing: Drawing): void {
-		for (let k = 0; k < drawing.count; k++) {
-			this._startTimes[k] = drawing.times[k]!;
-			this._startPrices[k] = drawing.prices[k]!;
-			this._startLogical[k] = drawing.logical[k]!;
-		}
-	}
-
 	/** Notes where the pointer holds the edited drawing (see `keepUnderPointer`). */
 	private _hold(x: number, y: number, view: PaneViewState): void {
 		this._heldX = x;
@@ -1017,43 +1090,55 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			// what was pressed rather than from where that was: the view may have moved since.
 			const shift = Math.round(view.xToLogical(x) - this._pressLogical);
 			const dy = y - view.priceToY(this._pressPrice);
-			const targets = this._targets;
-			for (let k = 0; k < drawing.count; k++) {
-				const at = 2 * k;
-				const position = this._startLogical[k]! + shift;
-				const start = this._startTimes[k]!;
-				let time = shift === 0 ? start : times.timeAt(position, null);
-				if (time === time) {
-					times.seed(time, position);
-				} else {
-					// The chart holds only the bars around the view, and this point is on none of them. Zoomed
-					// far out it goes to a bar whose time is held; otherwise the usual spacing tells about
-					// when that is, and the engine where that is.
-					const bar = this._host.barAt(position);
-					time = view.logicalToTime(bar);
-					if (time !== time) {
-						time = times.shifted(start, shift);
-					}
-					times.estimate(time, bar);
-				}
-				let price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
-				if (price !== price && drawing.type === 'verticalLine') {
-					// Drawn without its price, which its scale cannot show.
-					price = this._startPrices[k]!;
-				}
-				if (time !== time || price !== price) {
-					// All points move or none does, or the drawing would change its shape.
-					return;
-				}
-				targets[at] = time;
-				targets[at + 1] = price;
-			}
-			for (let k = 0; k < drawing.count; k++) {
-				drawing.setPoint(k, targets[2 * k]!, targets[2 * k + 1]!);
+			if (!this._place(this._grip!, shift, dy)) {
+				return;
 			}
 		}
 		drawing.pointsChanged();
 		this._host.invalidateOverlay();
+	}
+
+	/**
+	 * Moves a drawing from where it was by `shift` bars and `dy` pixels of its price axis. Returns
+	 * false, and moves nothing, when a point has no time or price there: all points move or none
+	 * does, or the drawing would change its shape.
+	 */
+	private _place(grip: Grip, shift: number, dy: number): boolean {
+		const { drawing, targets } = grip;
+		const view = this._viewOf(drawing.priceScaleId);
+		const times = this._host.times;
+		for (let k = 0; k < drawing.count; k++) {
+			const position = grip.logical[k]! + shift;
+			const start = grip.times[k]!;
+			let time = shift === 0 ? start : times.timeAt(position, null);
+			if (time === time) {
+				times.seed(time, position);
+			} else {
+				// The chart holds only the bars around the view, and this point is on none of them. Zoomed
+				// far out it goes to a bar whose time is held; otherwise the usual spacing tells about
+				// when that is, and the engine where that is.
+				const bar = this._host.barAt(position);
+				time = view.logicalToTime(bar);
+				if (time !== time) {
+					time = times.shifted(start, shift);
+				}
+				times.estimate(time, bar);
+			}
+			let price = view.yToPrice(view.priceToY(grip.prices[k]!) + dy);
+			if (price !== price && drawing.type === 'verticalLine') {
+				// Drawn without its price, which its scale cannot show.
+				price = grip.prices[k]!;
+			}
+			if (time !== time || price !== price) {
+				return false;
+			}
+			targets[2 * k] = time;
+			targets[2 * k + 1] = price;
+		}
+		for (let k = 0; k < drawing.count; k++) {
+			drawing.setPoint(k, targets[2 * k]!, targets[2 * k + 1]!);
+		}
+		return true;
 	}
 
 	/** Ends a press or drag: the moved drawing goes back to its layer (`commit`), or to where it was. */
@@ -1068,19 +1153,15 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		if (drawing === null || state === PRESSED) {
 			return;
 		}
-		if (!commit) {
+		const grip = this._grip!;
+		if (commit) {
+			this._history.begin();
+			this._history.touch(drawing, { ...this._snapshot(drawing)!, points: grip.points() });
+		} else {
 			for (let k = 0; k < drawing.count; k++) {
-				drawing.setPoint(k, this._startTimes[k]!, this._startPrices[k]!);
+				drawing.setPoint(k, grip.times[k]!, grip.prices[k]!);
 			}
 			drawing.pointsChanged();
-		}
-		if (commit) {
-			const points = Array.from({ length: drawing.count }, (_, k) => ({
-				time: this._startTimes[k]!,
-				price: this._startPrices[k]!,
-			}));
-			this._history.begin();
-			this._history.touch(drawing, { ...this._snapshot(drawing)!, points });
 		}
 		this._endEdit(true);
 		if (commit) {

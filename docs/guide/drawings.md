@@ -91,6 +91,14 @@ step of the event. During a drag or while a drawing is being placed, `undo` drop
 - The last 100 steps are kept, without the selection. They are no part of a saved state, and restoring
   drawings with `chart.restoreState` starts over.
 
+## Copies
+
+`drawings.duplicate(drawing)` adds a copy, with an id of its own and everything else as in the
+original, on top of the others and about 20 pixels beside it (whole bars across), towards the middle
+of the pane. Ctrl+C (Cmd+C) copies the selected drawing and Ctrl+V pastes it, further away each time, also
+into another chart of the page. They do not touch the clipboard of the system, and without a selected
+drawing or something to paste the browser gets the key.
+
 ## Drawings and autoscale
 
 By default the price scale fits the series and a drawing above or below them is out of view. With
