@@ -1,5 +1,74 @@
 # @lumen-ticks/engine
 
+## 0.2.0
+
+### Minor Changes
+
+- 979ae27: Nine more built-in indicators, and more for the ones there are:
+
+  - **New**: on-balance volume (`obv`), commodity channel index (`cci`), average directional index with +DI and -DI (`adx`), Supertrend (`supertrend`), Parabolic SAR (`sar`), Keltner channels (`keltner`), money flow index (`mfi`), Williams %R (`wpr`) and rate of change (`roc`). The [indicators guide](https://github.com/kjmin-dev/lumen-ticks/blob/main/docs/guide/indicators.md) has the inputs, parameters and outputs of every built-in, the definition used where there are several, and what correcting an old bar costs.
+  - **Mean prices as inputs**: `hl2`, `hlc3` and `ohlc4` next to `open`, `high`, `low` and `close`, as in `inputs: ['hlc3']`. They take no memory of their own.
+  - **`vwap` has an `offset`**, in milliseconds, for a day that starts at another time than 00:00 UTC. It is fixed and does not follow daylight saving time.
+  - **Names**: an indicator of your own may have the name of a built-in, and takes its place on that chart. One you registered as `obv`, for example, keeps working.
+  - An output in the definition of an indicator can set `lastValueVisible: false`, so that the price axis does not label its last value by default.
+
+  The indicators there were keep their names, parameters, outputs and values, and saved states restore as before.
+
+### Patch Changes
+
+- ac2d9ba: Three fixes in what a chart shows and how it follows the pointer:
+
+  - **The last value is right while the chart shows history.** After `setData`, `restoreState` or a new indicator with the last bar out of view, the price line and its label were missing until the next tick; after `removeBars` of the last bars they kept the price of a bar that was gone. Events of the engine that make a client ask for its window again now carry the `latest` value of every series.
+  - **Sharp canvases at a fractional pixel ratio** (Windows at 125 % or 150 %, a zoomed page). Depending on where the chart was on the page, the browser stretched its bitmaps by a pixel, which blurred every candle.
+  - **A drag ends when its release is lost.** A context menu or a dialog can take the `pointerup`; the chart then followed the pointer with no button down.
+
+- ac2d9ba: Indicators keep the right values in cases where they went wrong until something recomputed them in full.
+
+  - **After a failed datafeed request**, a change of parameters could leave one line with two of them: the new period near the first bars, the old one after that. The next change now computes every bar.
+  - **An indicator of another indicator** could keep a gap when two pages of history arrived shortly after each other.
+  - **Removing bars at either end** while indicators were being computed could report the error "Cannot read properties of undefined" and leave the view without its bars for a moment.
+  - **Bollinger bands** no longer lose their width after a price collapsed or one bar was off by orders of magnitude.
+  - **An infinite value** (a custom indicator that divided by zero) counts as a missing bar in averages. It used to blank them for up to 8,192 bars, and `ema`, `macd`, `rsi`, `atr` and `vwap` for good.
+  - **Far zoomed out**, the end of an indicator line could show a value from much older bars after history was prepended.
+
+  An update at an infinite time is refused like one at NaN. It used to be taken in, and every update after it was refused. The [errors guide](https://github.com/kjmin-dev/lumen-ticks/blob/main/docs/guide/errors.md) now says what a history out of order leaves out: the first bar out of order and all that would follow it.
+
+  With several charts on one worker, a plugin module that finishes loading while a history is applied no longer reports a timeline that is half replaced.
+
+- 2653def: A change of history recomputes an indicator only as far as the change reaches. Prepending to the main series already did; these recomputed every bar until now:
+
+  - **Correcting an older bar** (`update` with its time).
+  - **Removing bars at either end**, for example the oldest one with every new bar.
+  - **Prepending to another series** than the first, such as a volume histogram with a moving average.
+
+  With eleven indicators over a million candles each takes the engine 1 to 3 ms instead of about 200. An indicator that never forgets its start, such as `vwap` with `anchor: 0`, is still recomputed in full. Custom indicators need no change: the engine relies on what `IndicatorKernel` asks of them, that state and parameters alone decide the values.
+
+  - **Long windows** take less memory: `highest` over 98,280 bars of a million held 97 MB more than over 20, and holds about 2 MB more now.
+  - **Correcting thousands of bars in one task** takes time in proportion to their number.
+  - **Without a worker**, a long batch of updates is applied in slices.
+
+- dc83b8b: A page whose charts run in workers no longer loads the data engine a second time for the page's thread. That copy is a file of its own now, and a page with a chart loads 104 instead of 143 KB of script (gzip) when it is bundled with Vite, Rollup, webpack or Rspack. esbuild keeps it in the main bundle, as before.
+
+  - **Without a worker** (`worker: false`, or a page that blocks workers), the first chart waits for one more request. Data handed over meanwhile is kept. Nothing needs to be configured: bundlers write the file next to the others, and it is loaded from there.
+  - **If the file does not arrive**, it is asked for twice more within five seconds. After that the chart reports an `error` of the kind `worker` (`onlost` for an `EngineClient`) and takes no data.
+
+- ac2d9ba: Fixes for heatmap and scatter series.
+
+  - **New data is shown.** `setData` right after a pan, a zoom or another `setData` could leave the old data on screen until the view moved away.
+  - **A heatmap alone on its scale stays fitted** as its prices change; it was fitted once, so another symbol was drawn out of view.
+  - **Bars of a shared `timeline` survive a memory limit.** With a `datafeed` and a `memoryLimit`, bars went missing when a series joined, left or changed the timeline.
+  - **A live view holds the marks around it**, not all that came since it was opened. Long sessions no longer grow the memory of the page or fall back to Canvas 2D for it.
+  - **Detail is kept across nights and weekends, and on logarithmic, percentage and indexed scales**, where points and columns were merged that had room of their own. On a logarithmic scale more points are drawn than before, up to `maxMarks`.
+  - **Colors:** with only `valueMin` or `valueMax` set, values that all lie beyond it get its color instead of the opposite one; an infinite value no longer turns all others to the first color.
+  - **`valueAt`** returns the cell that starts at a price for the price itself, not the one below.
+  - **Scales with marks only:** a logarithmic scale is fitted to the prices above 0, and a percentage or indexed scale counts from the first mark in view. Both could stay empty.
+  - **Also:** a WebGL2 heatmap comes back after the browser lost its canvas, a saved `maxMarks: Infinity` can be restored, a change of `maxMarks` applies at once, a datafeed that failed gets its pause when the view moves on, and a heatmap's last column is up to date when messages crossed.
+
+- 2653def: Scatters with many points cost less with odd prices and with live data.
+
+  - **A few prices far from the others no longer slow a scatter down.** One trade reported at 0, or with its decimal point lost, made every view of a long history read and draw all of its points. A history of 1.5M points with one such price now sends 89,000 rows instead of 1.5M.
+  - **A live point draws only what it changes** when a scatter shows a coarse level of detail, instead of every cell in view. With 246,000 cells in view that takes 1 to 2 ms of CPU time instead of 50 ms or more on Canvas 2D, and under 1 ms instead of 17 ms or more on WebGL2. Density coloring still sums the view again.
+
 ## 0.1.1
 
 ### Patch Changes
