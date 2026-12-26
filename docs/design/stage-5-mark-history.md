@@ -179,6 +179,11 @@ file differ, this one says what the library does now. The measurements are in
   indicator recomputation (kept until it is answered, whatever the view does). A prepend keeps chunk
   numbers; where the client holds the first bucket of a coarse level, which takes prepended marks in,
   it also changes the generation, so those rows are sent again.
+- **Live points at a coarse level.** A point appended merges into the cells of the last time bucket,
+  which writing over the picture cannot take back, so the whole view was packed and drawn again. Canvas
+  2D, and WebGL2 where cells are larger than a pixel (on a logarithmic scale, mostly), now clear and draw the
+  strip from where the first changed bucket starts (`scatterCellStrip`), with every cell that reaches
+  into it, in order: pixel for pixel the picture of all rows. Densities, which add up, are summed anew.
 
 ## 5. Compute layer
 

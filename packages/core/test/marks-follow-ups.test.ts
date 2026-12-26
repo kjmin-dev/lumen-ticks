@@ -322,6 +322,43 @@ describe('unified timeline from multiple mark series on a chart', () => {
 	});
 });
 
+/** The picture a WebGL2 layer retains of coarse cells: what each draw writes within its scissor box. */
+function retainCells(gl: FakeWebGl, circle: boolean): { pixels: Uint32Array; cells: number } {
+	const picture = { pixels: new Uint32Array(0), cells: 0 };
+	let box = [0, 0, 0, 0];
+	vi.spyOn(gl, 'scissor').mockImplementation(((...args: number[]) => {
+		box = args;
+	}) as unknown as FakeWebGl['scissor']);
+	const draw = gl.drawArraysInstanced.bind(gl);
+	vi.spyOn(gl, 'drawArraysInstanced').mockImplementation((mode, first, count, instances) => {
+		draw(mode, first, count, instances);
+		const [left, , width, height] = box as [number, number, number, number];
+		const words = gl.bound(0)!.data;
+		const drawn = emulateGlCellShader(words, instances, left + width, height, circle);
+		if (picture.pixels.length !== drawn.length) picture.pixels = new Uint32Array(drawn.length);
+		picture.pixels.set(drawn.subarray(left * height), left * height);
+		picture.cells = instances;
+	});
+	return picture;
+}
+
+/** Changes to the end of a history, as live data makes them: `[time, price, value, size]` of each point. */
+function liveSteps(last: number, seed: number): [number, number, number, number][][] {
+	let state = seed;
+	const next = (): number => {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		return state / 4294967296;
+	};
+	let time = last;
+	return Array.from({ length: 24 }, () =>
+		Array.from({ length: 1 + Math.floor(next() * 3) }, () => {
+			// Mostly within the last cell's time, now and then some cells on.
+			time += next() < 0.2 ? next() * 3 * MINUTE : next() * 900;
+			return [time, 94 + next() * 12, next() * 99, 1 + Math.floor(next() * 14)];
+		}),
+	);
+}
+
 describe('scatter coarse LOD cell area rendering', () => {
 	beforeEach(() => {
 		vi.stubGlobal('ImageData', FakeImageData);
@@ -484,6 +521,72 @@ describe('scatter coarse LOD cell area rendering', () => {
 			expect(litCount).toBeGreaterThan(200);
 		}
 	});
+
+	it.each([
+		['canvas2d', 'square', 'linear', 'center'],
+		['canvas2d', 'circle', 'logarithmic', 'start'],
+		['webgl2', 'square', 'logarithmic', 'center'],
+		['webgl2', 'circle', 'linear', 'start'],
+	] as const)(
+		'draws live points of a coarse level as the whole picture would be: %s, %s, %s scale, %s of bars',
+		async (markRenderer, shape, scale, barAlign) => {
+			const t = new FollowUpChart({ markRenderer });
+			try {
+				t.chart.applyOptions({ priceScale: { mode: scale === 'linear' ? 'normal' : 'logarithmic' } });
+				t.chart.addSeries('candlestick').setData(candles(200));
+				const n = 100_000;
+				const last = 150 * MINUTE;
+				const scatter = t.chart.addSeries('scatter', {
+					pointSize: 3,
+					maxMarks: 250,
+					shape,
+					barAlign,
+					autoscale: false,
+					valueMin: 0,
+					valueMax: 100,
+				});
+				scatter.setData({
+					time: Float64Array.from({ length: n }, (_, i) => (i / (n - 1)) * last),
+					price: Float64Array.from({ length: n }, (_, i) => 95 + ((i * 7) % 20) * 0.5),
+					value: Float32Array.from({ length: n }, (_, i) => i % 100),
+					size: Float32Array.from({ length: n }, (_, i) => 1 + (i % 9)),
+				});
+				t.chart.timeScale().setVisibleLogicalRange({ from: 120, to: 160 });
+				await t.settle();
+				expect(scatter.drawn().level).toBeGreaterThan(0);
+				expect(scatter.renderer().effective).toBe(markRenderer);
+				const picture = markRenderer === 'webgl2' ? retainCells(t.gl!, shape === 'circle') : null;
+				const image = (): Uint32Array => (picture ? picture.pixels.slice() : t.pixels().pixels);
+				const redraw = async (): Promise<Uint32Array> => {
+					t.canvases()[0]!.dispatchEvent(new Event('contextrestored', { bubbles: true }));
+					await t.settle();
+					return image();
+				};
+				await redraw();
+				const all = picture?.cells ?? 0;
+				let fewer = 0;
+				const live = async ([step, ...rest]: ReturnType<typeof liveSteps>): Promise<void> => {
+					if (step === undefined) return;
+					if (picture) picture.cells = 0;
+					scatter.append(step.map(([time, price, value, size]) => ({ time, price, value, size })));
+					await t.settle();
+					const patched = image();
+					fewer += Number(picture === null || picture.cells < all / 10);
+					const whole = await redraw();
+					expect(whole.some(pixel => pixel !== 0)).toBe(true);
+					expect(patched.length).toBe(whole.length);
+					expect(patched.findIndex((pixel, i) => pixel !== whole[i])).toBe(-1);
+					await live(rest);
+				};
+				await live(liveSteps(last, 5));
+				// A step packs the cells near the last bucket for WebGL2, not those of the view, but where the
+				// rows held were sent anew.
+				expect(fewer).toBeGreaterThanOrEqual(20);
+			} finally {
+				t.destroy();
+			}
+		},
+	);
 
 	it('draws WebGL2 cells as quads after point sprites, with translucent colors premultiplied', async () => {
 		const t = new FollowUpChart({ markRenderer: 'webgl2' });
