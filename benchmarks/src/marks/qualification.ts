@@ -462,6 +462,15 @@ async function check(
 			s.scatter.applyOptions({ shape: 'circle', pointSize: 5 }),
 		);
 		readouts();
+		// Live points at the end of the history: each draws the strip it changed again, over the picture
+		// held, in the last cells and then in cells of its own.
+		await compare('coarse scatter cells, end of the history', s =>
+			s.chart.timeScale().setVisibleLogicalRange({ from: 65.3, to: 94.8 }),
+		);
+		if (b.scatter.drawn().level < 1) throw Error('Coarse cells at the end not exercised');
+		await compare('point appended to coarse cells', s => s.scatter.update({ time: barTime(90), price: 82.3 }));
+		await compare('point appended after coarse cells', s => s.scatter.update({ time: barTime(93), price: 74.1 }));
+		readouts();
 		// A translucent color (these points have no values): the WebGL2 records of cells hold it
 		// premultiplied, as those of points do.
 		await compare('coarse scatter cell area, translucent color', s =>
