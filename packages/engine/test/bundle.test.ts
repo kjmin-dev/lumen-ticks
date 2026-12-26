@@ -6,7 +6,7 @@ const path = (file: string): string => fileURLToPath(new URL(`../../${file}`, im
 
 // Most pages run the engine in a worker. One static import of it from the chart or the client would
 // put it back into what every page loads, and nothing else would fail.
-it('leaves the engine for the calling thread out of what a page with a chart loads first', async () => {
+it('leaves the engine for the calling thread and the GPU renderers out of what a page with a chart loads first', async () => {
 	const result = (await build({
 		configFile: false,
 		logLevel: 'silent',
@@ -34,4 +34,11 @@ it('leaves the engine for the calling thread out of what a page with a chart loa
 	const local = holds('engine/src/local.ts');
 	expect(local).toHaveLength(1);
 	expect(entry.dynamicImports).toContain(local[0]!.fileName);
+
+	// Nor the renderers of heatmaps and scatters, which most charts do not have.
+	const renderers = ['marks/gl/renderer.ts', 'marks/gl/shaders.ts', 'marks/gpu/device.ts', 'marks/gpu/renderer.ts'];
+	const isFirst = (file: string): boolean => holds(`core/src/${file}`).some(chunk => first.has(chunk));
+	expect(isFirst('chart.ts')).toBe(true);
+	expect(renderers.filter(isFirst)).toEqual([]);
+	expect(renderers.every(file => holds(`core/src/${file}`).length === 1)).toBe(true);
 }, 30_000);

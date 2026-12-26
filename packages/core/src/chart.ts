@@ -1054,6 +1054,7 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 			(!this.frameQueued &&
 				this._fetches.fetching === 0 &&
 				this._marks.fetching === 0 &&
+				!this._marks.loading &&
 				this._indicators.computing === 0 &&
 				(this._data.engine === null || this._data.engine.pending === 0))
 		);

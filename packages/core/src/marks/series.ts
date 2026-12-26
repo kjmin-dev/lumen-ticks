@@ -60,7 +60,7 @@ import {
 	type MarkRendererStatus,
 	type MarkRendererReason,
 } from './backend.js';
-import { GlMarkClient } from './gl/renderer.js';
+import { LazyGlClient } from './gl-client.js';
 import type { TimeMap } from './time-map.js';
 import { MarksWindow } from './window.js';
 
@@ -259,7 +259,7 @@ export abstract class MarkSeries {
 	public readonly timeline: MarksTimeline | null;
 	public readonly surface: CanvasMarkBackend;
 	private readonly _gpu = new MarkGpuClient();
-	private readonly _gl: GlMarkClient;
+	private readonly _gl: LazyGlClient;
 	private _effective: MarkRendererStatus['path'] = 'canvas2d';
 	private _reason: MarkRendererReason | null = null;
 	private _peakBytes = 0;
@@ -332,7 +332,11 @@ export abstract class MarkSeries {
 		this.timeline = timeline;
 		this.engineId = host.engine()?.addMarks(type, datafeed !== null, timeline ?? undefined) ?? -1;
 		this.surface = new CanvasMarkBackend(host.document());
-		this._gl = new GlMarkClient(host.document(), this._invalidateBackend);
+		this._gl = new LazyGlClient(host.document(), this._invalidateBackend);
+		if (host.markRenderer() !== 'canvas2d') {
+			// Now rather than at the first frame: the data takes a moment to arrive as well.
+			this._gl.start();
+		}
 	}
 
 	// API
@@ -494,6 +498,10 @@ export abstract class MarkSeries {
 			bytes: (this._gpu.backend?.bytes ?? 0) + this._gl.bytes,
 			peakBytes: this._peakBytes,
 		};
+	}
+	/** Whether the renderer's code is on its way: the series is drawn again once it is there. */
+	public get rendererLoading(): boolean {
+		return this._gl.loading;
 	}
 	/**
 	 * Internal, read by the benchmark harness: what the WebGL2 renderer drew a heatmap from last,
