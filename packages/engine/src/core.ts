@@ -37,6 +37,7 @@ import {
 	valueColumnCount,
 } from './protocol.js';
 import { LINE_AGGREGATES, OHLCV_AGGREGATES, Pyramid, TIME_AGGREGATES, aggregate, storeBuckets } from './pyramid.js';
+import { type Runs, markDirty, mergeRuns } from './runs.js';
 import { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store.js';
 
 /** Rows of the main timeline a bulk level-of-detail build handles between two yields. */
@@ -64,7 +65,7 @@ const APPLY = 0;
 const WAIT = 1;
 const REFUSE = 2;
 
-interface SeriesState {
+interface SeriesState extends Runs {
 	readonly id: number;
 	readonly kind: SeriesKind;
 	readonly store: ChunkedStore;
@@ -1238,6 +1239,9 @@ export class EngineCore {
 			return;
 		}
 		const series = this._series;
+		for (const state of series.values()) {
+			mergeRuns(state);
+		}
 		const endBefore = this._changeEnd;
 		const end = main.store.end;
 		this._refreshRuns(this._time, null, main.runs);
@@ -3606,30 +3610,6 @@ function bars(times: readonly number[]): Float64Array {
 	const data = new Float64Array(times.length * 2).fill(NaN);
 	data.set(times);
 	return data;
-}
-
-function markDirty(state: SeriesState, index: number): void {
-	const runs = state.runs;
-	// Ticks nearly always touch the run touched last, so that one is tried first.
-	let r = state.run;
-	if (r >= runs.length || index < runs[r]! - 1 || index > runs[r + 1]!) {
-		for (r = 0; r < runs.length; r += 2) {
-			if (index >= runs[r]! - 1 && index <= runs[r + 1]!) {
-				break;
-			}
-		}
-		if (r >= runs.length) {
-			runs.push(index, index + 1);
-			state.run = r;
-			return;
-		}
-		state.run = r;
-	}
-	if (index < runs[r]!) {
-		runs[r] = index;
-	} else if (index >= runs[r + 1]!) {
-		runs[r + 1] = index + 1;
-	}
 }
 
 /** Counts `count` rows of series `series` that were not applied, in all and for the series. */
