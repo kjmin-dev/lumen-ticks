@@ -118,6 +118,35 @@ describe('ScatterStore', () => {
 		expect(store.levels).toBeGreaterThan(0);
 	});
 
+	it('keeps its levels fine enough for a view when a few prices lie far from the others', () => {
+		const count = 200_000;
+		const plain = new ScatterStore();
+		drain(plain.set(trades(count, 7, 0, 0.05)));
+		// The whole history on 1,000 by 500 pixels.
+		const prices = trades(count, 7, 0, 0.05).price;
+		const priceStep = (prices.reduce((a, b) => Math.max(a, b)) - prices.reduce((a, b) => Math.min(a, b))) / 500;
+		const view = request(0, count * 1000, count, { priceStep });
+		const { level, start, end } = plain.select(view);
+		expect(level).toBeGreaterThan(0);
+		// A trade reported at 0, and one with the decimal point lost.
+		const data = trades(count, 7, 0, 0.05);
+		data.price[1000] = 0;
+		data.price[150_000] = 1e6;
+		const store = new ScatterStore();
+		drain(store.set(data));
+		const picked = store.select(view);
+		// Not the points: a level that merges as many of them.
+		expect(picked.level).toBeGreaterThan(0);
+		expect(Math.abs(picked.end - picked.start - (end - start))).toBeLessThan((end - start) * 0.02);
+		const cells = readAll(store, 1);
+		expect(cells.counts.reduce((a, b) => a + b, 0)).toBe(count);
+		expectCells(readAll(store, 0), cells);
+		// The grid stays as it is until the next `set`, whatever comes and goes.
+		drain(store.delete(1_000_000, 1_000_000));
+		drain(store.append(rows([count * 1000, count * 1000], [500, 1e7])));
+		expect(readAll(store, 1).priceStep).toBe(cells.priceStep);
+	});
+
 	it('builds each level as the occupied cells of a grid, with the largest value of each cell', () => {
 		const store = new ScatterStore();
 		drain(store.set(trades(200_000, 7, 0, 0.05)));

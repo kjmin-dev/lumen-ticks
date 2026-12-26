@@ -523,6 +523,53 @@ export interface CellRect {
 }
 
 /**
+ * What a patch of a coarse scatter level draws again: the device columns from `left` on, and the rows
+ * from `from` on, among which are all that cover a pixel there. `to` when nothing of it shows.
+ */
+export interface CellStrip {
+	left: number;
+	from: number;
+}
+
+/**
+ * The strip for a patch of rows `[dirty, ...)`, of those `[from, to)` drawn. An append merges points
+ * into the cells of the last time bucket and adds cells after them, so it changes pixels from where
+ * that bucket starts; a cell lies within its bucket (`timeStep` wide) and `size` pixels beside it,
+ * `size` being the widest stamp of the window.
+ *
+ * Rows from the strip's first on, drawn again in their order, also leave the pixels left of the strip as
+ * they are: the last row to cover a pixel there is the same one, or an earlier one is not touched.
+ */
+export function scatterCellStrip(
+	time: Float64Array,
+	timeStep: number,
+	dirty: number,
+	from: number,
+	to: number,
+	map: TimeMap,
+	shift: number,
+	size: number,
+	width: number,
+	out: CellStrip,
+): void {
+	const half = timeStep / 2;
+	// A pixel more on either side takes in what rounding moves.
+	const left = Math.floor(map.x(time[dirty]! - half) + shift) - size - 1;
+	out.left = Math.max(0, Math.min(width, left));
+	let lo = from;
+	let hi = Math.max(from, Math.min(to, dirty));
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (map.x(time[mid]! + half) + shift + size + 1 < out.left) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	out.from = lo;
+}
+
+/**
  * Whether a coarse scatter window's cells span a device pixel or more in time or price: true when
  * cells are drawn over their exact point bounds (`window.bounds`) instead of as centered stamps.
  */

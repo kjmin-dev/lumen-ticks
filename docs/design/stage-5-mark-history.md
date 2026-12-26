@@ -39,6 +39,12 @@ file differ, this one says what the library does now. The measurements are in
   when coarse cells span a device pixel or more, each cell is drawn over the exact area its points
   cover, expanded by its stamp size (square or rounded disc), identically across Canvas 2D, WebGL2,
   and `pointAt` hit testing.
+- **A grid a few prices do not set.** Where all but a hundredth of the prices (of 4,096 sampled) lie
+  within less than half of the range, the bins of the levels divide that part of it, not the whole: a
+  trade reported at 0, or with its decimal point lost, made bins taller than the prices of a view, and
+  every view then read all of the points. As before, the grid is fixed when the levels are made and
+  stays until the next `set`; prices outside get bins of the same height
+  ([measured](../benchmarks/mark-live-costs.md)).
 - **Prepend.** Points at or before the first time are put in front, in their own order. Each level
   takes them by building the cells of buckets strictly before the old first bucket; when the old
   first bucket is touched and resident in the level below, that bucket is rebuilt in canonical scan
@@ -173,6 +179,11 @@ file differ, this one says what the library does now. The measurements are in
   indicator recomputation (kept until it is answered, whatever the view does). A prepend keeps chunk
   numbers; where the client holds the first bucket of a coarse level, which takes prepended marks in,
   it also changes the generation, so those rows are sent again.
+- **Live points at a coarse level.** A point appended merges into the cells of the last time bucket,
+  which writing over the picture cannot take back, so the whole view was packed and drawn again. Canvas
+  2D, and WebGL2 where cells are larger than a pixel (on a logarithmic scale, mostly), now clear and draw the
+  strip from where the first changed bucket starts (`scatterCellStrip`), with every cell that reaches
+  into it, in order: pixel for pixel the picture of all rows. Densities, which add up, are summed anew.
 
 ## 5. Compute layer
 
