@@ -69,6 +69,29 @@ describe('time index', () => {
 		expect(index.timeAt(-2, null)).toBe(-2 * MIN);
 	});
 
+	it('finds the bar next to an index whose time is held', () => {
+		const index = new TimeIndex();
+		index.setTimeline(1, 5, 1000);
+		const buckets = new LevelWindow(1);
+		const size = 2 ** buckets.shift;
+		buckets.start = 0;
+		buckets.count = Math.ceil(1000 / size);
+		// The first bucket starts at the first bar.
+		buckets.time = Float64Array.from({ length: buckets.count }, (_, k) => Math.max(k * size, 5) * MIN);
+		expect(index.nearestHeld(20 * size + 1, buckets)).toBe(20 * size);
+		expect(index.nearestHeld(21 * size - 1, buckets)).toBe(21 * size);
+		expect(index.nearestHeld(6, buckets)).toBe(5);
+		expect(index.timeAt(21 * size, buckets)).toBe(21 * size * MIN);
+		const last = (buckets.count - 1) * size;
+		expect(index.nearestHeld(998, buckets)).toBe(last);
+		expect(index.timeAt(last, buckets)).toBe(last * MIN);
+		// Where raw rows are held, and beyond the ends, every bar has its time.
+		index.setWindow(window(300, 100));
+		expect(index.nearestHeld(321, buckets)).toBe(321);
+		expect(index.nearestHeld(1010, buckets)).toBe(1010);
+		expect(index.nearestHeld(700, null)).toBe(700);
+	});
+
 	it('places a time where it is thought to be until the engine says where it is', () => {
 		const index = new TimeIndex();
 		const engine = new FakeEngine();

@@ -266,6 +266,58 @@ describe('drawings on a chart', () => {
 			expect(channel.points().map(point => point.time)).toEqual([910 * MINUTE, 950 * MINUTE, 930 * MINUTE]);
 		});
 
+		it('stores the time of the bar a point is drawn on when many bars share a pixel', async () => {
+			// Sessions of 390 minutes: between two of them, times say little about bars.
+			const data = candles(200_000);
+			data.time = data.time.map((_, i) => (Math.floor(i / 390) * 1440 + (i % 390)) * MINUTE);
+			series.setData(data);
+			t.chart.timeScale().fitContent();
+			await t.settle();
+			const drawings = t.chart.drawings();
+			drawings.startTool('trendLine');
+			await t.settle();
+			t.click(101, 150);
+			t.click(301, 150);
+			// At the right edge too, in the last bucket.
+			drawings.startTool('verticalLine');
+			t.click(at(t, 199_990, 0).x, 150);
+			await t.settle();
+			const barsPerPixel = internals(t).scale.xToLogical(1) - internals(t).scale.xToLogical(0);
+			expect(barsPerPixel).toBeGreaterThan(200);
+			const [line, last] = drawings.list();
+			const drawnOnBars = (): void => {
+				const bars = line!.points().map(point => data.time.indexOf(point.time));
+				expect(logical(line!)).toEqual(bars);
+				bars.forEach((bar, k) => {
+					expect(Math.abs(bar - internals(t).scale.xToLogical([101, 301][k]!))).toBeLessThan(barsPerPixel);
+				});
+			};
+			drawnOnBars();
+			expect(data.time.indexOf(last!.points()[0]!.time)).toBeGreaterThan(199_000);
+			// Dragged there and back, it is on bars still.
+			for (const [from, to] of [
+				[201, 251],
+				[251, 201],
+			] as const) {
+				t.pointer('pointerdown', from, 150);
+				t.runFrames();
+				t.pointer('pointermove', to, 150);
+				t.runFrames();
+				t.pointer('pointerup', to, 150);
+				t.runFrames();
+			}
+			drawnOnBars();
+			// And so it is where it was once its state is restored.
+			const shown = logical(line!);
+			const state = drawings.toJSON();
+			drawings.clear();
+			t.chart.timeScale().setVisibleLogicalRange({ from: shown[0] - 50, to: shown[0] + 50 });
+			await t.settle();
+			const restored = drawings.add(state[0]!);
+			await t.settle();
+			expect(logical(restored)).toEqual(shown);
+		});
+
 		it('cancels a drawing being created with Escape', async () => {
 			const drawings = t.chart.drawings();
 			drawings.startTool('trendLine');

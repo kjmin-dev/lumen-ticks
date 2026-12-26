@@ -81,7 +81,10 @@ bars removed and a new resolution: a time between two bars sits between them, a 
 bar sits in the future at the spacing of the last bars (and stays there while bars arrive at that
 spacing). The chart holds only the bars around the view, so a point far from it is looked up in
 the data engine; such a drawing appears a frame later. Dragging a drawing moves all of its points,
-those far from the view by the same number of bars at the usual spacing of the bars.
+those far from the view by the same number of bars at the usual spacing of the bars. On a chart
+zoomed out so far that many bars share a pixel, a point goes to a bar under that pixel whose time the
+chart holds (the first of a bucket, as in the [events](events.md)), so it is on the same bar after a
+zoom or a restore.
 
 Drawings have a canvas of their own between the series and the crosshair. Hovering redraws only the
 crosshair's layer, and a drawing being dragged moves to that layer, so the others are not redrawn

@@ -293,15 +293,37 @@ export class TimeIndex {
 			const size = 2 ** coarse.shift;
 			const bucket = Math.floor(position / size);
 			const k = bucket - coarse.start;
+			// A bucket's time is that of its first row, which is not `bucket * size` for the first one.
+			const startRow = Math.max(bucket * size, first);
+			if (position === startRow && k >= 0 && k < coarse.count) {
+				return coarse.time[k]!;
+			}
 			if (k >= 0 && k + 1 < coarse.count) {
 				const start = coarse.time[k]!;
-				// A bucket's time is that of its first row, which is not `bucket * size` for the first one.
-				const startRow = Math.max(bucket * size, first);
 				const nextRow = (bucket + 1) * size;
 				return start + ((position - startRow) / (nextRow - startRow)) * (coarse.time[k + 1]! - start);
 			}
 		}
 		return NaN;
+	}
+
+	/**
+	 * The bar nearest to `index` whose time is held, for placing a point on it: `index` itself where
+	 * the raw rows or the ends of the timeline answer. Zoomed out to `drawn`, a window of buckets, it
+	 * is the first bar of the nearest bucket, less than a pixel away, whose time the bucket has; a
+	 * time between two buckets would belong to another bar wherever bars are not evenly spaced.
+	 */
+	public nearestHeld(index: number, drawn: LevelWindow | null): number {
+		if (drawn === null || drawn.shift === 0 || drawn.count === 0 || index <= this._first || index >= this._end - 1) {
+			return index;
+		}
+		const known = this.timeAt(index, null);
+		if (known === known) {
+			return index;
+		}
+		const bucket = Math.round(index / 2 ** drawn.shift);
+		const held = Math.min(Math.max(bucket, drawn.start), drawn.start + drawn.count - 1);
+		return Math.max(held * 2 ** drawn.shift, this._first);
 	}
 
 	/**

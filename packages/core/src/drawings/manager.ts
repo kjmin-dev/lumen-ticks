@@ -37,6 +37,8 @@ export interface DrawingsHost {
 	 * mode, the open, high, low or close of the bar nearest to `y`; otherwise the price at `y`.
 	 */
 	snapPrice(index: number, y: number, view: PaneViewState): number;
+	/** The bar nearest to `index` whose time is held (see `TimeIndex.nearestHeld`). */
+	barAt(index: number): number;
 	/** Reports an error thrown by an event handler without unwinding the chart. */
 	report(error: unknown): void;
 }
@@ -680,9 +682,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._emit('selected', drawing);
 	}
 
-	/** Index and price of a point placed at `(x, y)`: the bar under it, and its price or a magnet's. */
+	/**
+	 * Index and price of a point placed at `(x, y)`: the bar under it, and its price or a magnet's. Of
+	 * the many bars under a pixel of a chart zoomed far out, it is one whose time is held.
+	 */
 	private _pointAt(x: number, y: number, view: PaneViewState, snap: boolean, out: Float64Array, at: number): boolean {
-		const index = Math.round(view.xToLogical(x));
+		const index = this._host.barAt(Math.round(view.xToLogical(x)));
 		const time = view.logicalToTime(index);
 		const price = snap ? this._host.snapPrice(index, y, view) : view.yToPrice(y);
 		if (time !== time || price !== price) {
@@ -859,13 +864,15 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 				if (time === time) {
 					times.seed(time, position);
 				} else {
-					// The chart holds only the bars around the view, and this point is on none of them: a
-					// bucket held there or the usual spacing tells about when, and the engine where that is.
-					time = view.logicalToTime(position);
+					// The chart holds only the bars around the view, and this point is on none of them. Zoomed
+					// far out it goes to a bar whose time is held; otherwise the usual spacing tells about
+					// when that is, and the engine where that is.
+					const bar = this._host.barAt(position);
+					time = view.logicalToTime(bar);
 					if (time !== time) {
 						time = times.shifted(start, shift);
 					}
-					times.estimate(time, position);
+					times.estimate(time, bar);
 				}
 				const price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
 				if (time !== time || price !== price) {
