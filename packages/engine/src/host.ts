@@ -35,6 +35,8 @@ interface Hosted {
 	/** The command being run, which may span several slices. */
 	command: Command | null;
 	run: Generator<undefined, EngineEvent, undefined> | null;
+	/** Work outside a command finished while one was being run: its notice waits for the answer. */
+	woken: boolean;
 }
 
 /**
@@ -137,6 +139,10 @@ export function attachEngineHost(scope: EngineScope): void {
 					waiting--;
 					event.engine = hosted.id;
 					scope.postMessage(event, transferables(event));
+					if (hosted.woken) {
+						hosted.woken = false;
+						notify(hosted);
+					}
 				}
 				if (sliced && performance.now() >= deadline) {
 					if (waiting > 0) {
@@ -259,9 +265,24 @@ export function attachEngineHost(scope: EngineScope): void {
 		const id = data.engine ?? 0;
 		let hosted = engines.get(id);
 		if (hosted === undefined) {
-			const created: Hosted = { id, core: new EngineCore(), queue: [], head: 0, command: null, run: null };
-			// A plugin module loads between commands; its outcome goes out as soon as it is known.
-			created.core.onwake = () => notify(created);
+			const created: Hosted = {
+				id,
+				core: new EngineCore(),
+				queue: [],
+				head: 0,
+				command: null,
+				run: null,
+				woken: false,
+			};
+			// A plugin module loads on its own; its outcome goes out as soon as it is known. Between two
+			// slices of a command the timeline may be half replaced, and a notice would report it so.
+			created.core.onwake = () => {
+				if (created.run === null) {
+					notify(created);
+				} else {
+					created.woken = true;
+				}
+			};
 			hosted = created;
 			engines.set(id, hosted);
 			ring.push(hosted);
