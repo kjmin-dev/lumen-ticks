@@ -826,16 +826,18 @@ describe('indicator kernels against brute force', () => {
 		expect(compute(37)).toEqual(compute(prices.length));
 	});
 
-	it('averages read an infinite value as a missing one, and go on after it', () => {
-		const names = new Set(['sma', 'ema', 'wma', 'rsi', 'macd', 'bollinger', 'atr', 'vwap']);
+	it('indicators read an infinite value as a missing one, and go on after it', () => {
+		// The highest of a window is infinite with it, and so is the place in its range.
+		const others = new Set(['highest', 'lowest', 'stochastic', 'wpr']);
 		const columns: Record<string, number[]> = {
 			time: data.t,
 			high: data.h,
 			low: data.l,
 			close: data.c,
 			volume: data.v,
+			hlc3: typical(data),
 		};
-		for (const definition of BUILTIN_INDICATORS.filter(entry => names.has(entry.name))) {
+		for (const definition of BUILTIN_INDICATORS.filter(entry => !others.has(entry.name))) {
 			for (const infinity of [Infinity, -Infinity]) {
 				const inputs = (value: number): number[][] =>
 					definition.inputs.map(name => {
