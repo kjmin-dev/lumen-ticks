@@ -225,6 +225,20 @@ describe('scatter sizes, densities and the point at a pixel, on a chart', () => 
 		expect(t.at(...x160)).toBe(palette[255]);
 	});
 
+	it('colors values and densities below a valueMin that nothing reaches with the first color', async () => {
+		const palette = buildPalette(GREY);
+		const scatter = t.chart.addSeries('scatter', { pointSize: 3, palette: GREY, valueMin: 100 });
+		scatter.setData([valued(150, 1), valued(160, 20)]);
+		await t.settle();
+		const x150 = t.center(scatter, 150 * MINUTE, 100);
+		const x160 = t.center(scatter, 160 * MINUTE, 100);
+		expect([t.at(...x150), t.at(...x160)]).toEqual([palette[0], palette[0]]);
+		// Zoomed in until no two points share a pixel, a density stays below 5 all the same.
+		scatter.applyOptions({ colorBy: 'density', valueMin: 5 });
+		await t.settle();
+		expect([t.at(...x150), t.at(...x160)]).toEqual([palette[0], palette[0]]);
+	});
+
 	it('sums the points a cell of a coarse level holds, so the frame holds every point', async () => {
 		const n = 100_000;
 		const time = Float64Array.from({ length: n }, (_, i) => (i / n) * 199 * MINUTE);

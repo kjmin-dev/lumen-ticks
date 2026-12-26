@@ -22,7 +22,7 @@ import {
 	type ScatterOptions,
 	defaultMarkOptions,
 } from './options.js';
-import { type ValueMapping, buildPalette, parseColor, setValueMapping } from './palette.js';
+import { type ValueMapping, buildPalette, parseColor, setRangeMapping, setValueMapping } from './palette.js';
 import {
 	HeatmapScratch,
 	type PixelBox,
@@ -744,10 +744,12 @@ export abstract class MarkSeries {
 	protected _setValueMapping(mapping: ValueMapping): void {
 		const options = this.seriesOptions;
 		const window = this.window;
-		setValueMapping(
+		setRangeMapping(
 			mapping,
-			options.valueMin ?? window.valueMin,
-			options.valueMax ?? window.valueMax,
+			options.valueMin,
+			options.valueMax,
+			window.valueMin,
+			window.valueMax,
 			options.valueScale === 'log',
 		);
 	}
@@ -1295,12 +1297,7 @@ export class ScatterSeries extends MarkSeries implements ScatterSeriesApi {
 			this._densityScale.setExact(this._densityPeak);
 		} else {
 			const mapping = this._densityMapping;
-			setValueMapping(
-				mapping,
-				options.valueMin ?? 1,
-				options.valueMax ?? this._densityPeak,
-				options.valueScale === 'log',
-			);
+			setRangeMapping(mapping, options.valueMin, options.valueMax, 1, this._densityPeak, options.valueScale === 'log');
 			this._densityScale.set(mapping);
 		}
 		const surface = this.surface;

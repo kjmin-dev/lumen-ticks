@@ -7,9 +7,11 @@ import {
 	packColor,
 	paletteIndex,
 	parseColor,
+	setRangeMapping,
 	setValueMapping,
 	unpackColor,
 } from '../src/marks/palette';
+import { quantize } from '../src/marks/render';
 
 describe('colors of marks', () => {
 	it('packs a color as the bytes an ImageData holds', () => {
@@ -89,5 +91,41 @@ describe('colors of marks', () => {
 		// No values at all: a mapping all the same, which is the same every time.
 		setValueMapping(mapping, Number.NaN, Number.NaN, true);
 		expect(mapping).toEqual({ min: -0.5, factor: 255, log: false });
+	});
+
+	it('gives values at or beyond the one end that is given its color, however far they are', () => {
+		const mapping: ValueMapping = { min: 0, factor: 0, log: false };
+		const entries = (...values: number[]) => values.map(value => paletteIndex(mapping, value));
+		// From 100 on, and no value gets there.
+		setRangeMapping(mapping, 100, null, 1, 99.9, false);
+		expect(entries(1, 50, 99.9, 100)).toEqual([0, 0, 0, 0]);
+		setRangeMapping(mapping, 100, null, 1, 300, false);
+		expect(entries(1, 100, 300)).toEqual([0, 0, 255]);
+		// Up to 5, and every value is above.
+		setRangeMapping(mapping, null, 5, 6, 80, false);
+		expect(entries(5, 6, 80)).toEqual([255, 255, 255]);
+		// The slots of heatmap cells, which leave 0 to cells without a value.
+		const slots = new Uint8Array(3);
+		quantize(Float32Array.of(5, 80, Number.NaN), slots, 0, 3, mapping);
+		expect([...slots]).toEqual([255, 255, 0]);
+		setRangeMapping(mapping, 100, null, 1, 99, false);
+		quantize(Float32Array.of(1, 99, Number.NaN), slots, 0, 3, mapping);
+		expect([...slots]).toEqual([1, 1, 0]);
+		setRangeMapping(mapping, 1e17, null, 1, 1e16, false);
+		expect(entries(1, 1e16, 1e17)).toEqual([0, 0, 0]);
+		setRangeMapping(mapping, null, -1e17, -1e16, 0, false);
+		expect(entries(-1e17, -1e16, 0)).toEqual([255, 255, 255]);
+		setRangeMapping(mapping, 100, null, 1, 50, true);
+		expect(entries(0, 1, 50)).toEqual([0, 0, 0]);
+		setRangeMapping(mapping, null, 5, 6, 80, true);
+		expect(entries(6, 80)).toEqual([255, 255]);
+		// Neither end, or both: the range they make.
+		setRangeMapping(mapping, null, null, 7, 7, false);
+		expect(entries(7)).toEqual([128]);
+		setRangeMapping(mapping, 7, 7, 1, 5, false);
+		expect(entries(7)).toEqual([128]);
+		// No value yet.
+		setRangeMapping(mapping, 100, null, Number.NaN, Number.NaN, false);
+		expect(Number.isFinite(mapping.min) && Number.isFinite(mapping.factor)).toBe(true);
 	});
 });
