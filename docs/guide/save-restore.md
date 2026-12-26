@@ -90,7 +90,9 @@ A state comes from storage or the network, so all of it is checked before anythi
 `version` (exported as `CHART_STATE_VERSION`), a value of the wrong kind, a duplicate id or an
 indicator that reads a series that would not be there throws an error that names the place
 (`series[0].options.visible must be a boolean`), and the chart stays as it was. Keys the library
-does not know are ignored.
+does not know are ignored. A state the chart saved itself passes: drawings are checked when they are
+added or changed, and an option of a series that a restore would refuse (a `lineWidth` of `NaN`) is
+saved with its default.
 
 Both calls take the sections to work on (`options`, `series`, `indicators`, `drawings`, `view`), and
 a state need not have all of them; what is left out is not touched:

@@ -845,6 +845,74 @@ describe('chart state', () => {
 		expect(t.chart.drawings().get('d-1')!.points()).toEqual([{ time: 1767225600000, price: 187.5 }]);
 	});
 
+	describe('what goes on a chart can be saved and restored', () => {
+		const POINT = { type: 'horizontalLine' as const, points: [{ time: 950 * MINUTE, price: 100 }] };
+
+		const wrongOptions: [unknown, string][] = [
+			[{ lineStyle: 'dashdot' }, 'options.lineStyle must be one of solid, dotted, dashed'],
+			[{ lineWidth: Number.NaN }, 'options.lineWidth must be a finite number'],
+			[{ text: null }, 'options.text must be a string'],
+			[{ levels: [0, null] }, 'options.levels must be an array of finite numbers'],
+			[{ locked: 'yes' }, 'options.locked must be a boolean'],
+		];
+
+		it.each([
+			[{ id: 7 }, 'id must be a string'],
+			[{ pane: 1 }, 'pane must be 0: the chart has one pane'],
+			[{ zIndex: Number.NaN }, 'zIndex must be a finite number'],
+			[{ priceScaleId: 7 }, 'priceScaleId must be a string'],
+			[{ options: 'red' }, 'options must be an object'],
+			...wrongOptions.map(([options, reason]): [object, string] => [{ options }, reason]),
+		])('refuses a drawing with %o', (wrong, reason) => {
+			const drawings = testChart().chart.drawings();
+			expect(() => drawings.add({ ...POINT, ...wrong } as DrawingInput)).toThrow(
+				`lumen-ticks: invalid drawing: ${reason}`,
+			);
+			expect(drawings.list()).toEqual([]);
+		});
+
+		it.each(wrongOptions)('refuses to change a drawing to, or start a tool with, %o', (wrong, reason) => {
+			const drawings = testChart().chart.drawings();
+			expect(() => drawings.startTool('trendLine', wrong as never)).toThrow(reason);
+			expect(drawings.activeTool()).toBeNull();
+			const line = drawings.add(POINT);
+			const before = line.toJSON();
+			const changed: string[] = [];
+			drawings.subscribe('changed', drawing => changed.push(drawing.id));
+			expect(() => line.applyOptions({ color: '#ff0000', ...(wrong as object) })).toThrow(reason);
+			expect(line.toJSON()).toEqual(before);
+			expect(changed).toEqual([]);
+		});
+
+		it('gives a drawing without an id or a scale one of each, and ignores options it does not know', () => {
+			const t = testChart();
+			const options = { color: '#ff0000', width: 4, text: undefined };
+			const line = t.chart.drawings().add({ ...POINT, id: '', priceScaleId: '', options });
+			expect(line.id).not.toBe('');
+			expect(line.toJSON().priceScaleId).toBe('default');
+			expect('width' in line.options()).toBe(false);
+			line.applyOptions({ lineWidth: 5, width: 4 } as never);
+			expect(line.options()).toMatchObject({ color: '#ff0000', lineWidth: 5, text: '' });
+			const state = stored(t.chart.saveState());
+			t.chart.drawings().clear();
+			t.chart.restoreState(state);
+			expect(stored(t.chart.saveState()).drawings).toEqual(state.drawings);
+		});
+
+		it('leaves options of series and outputs a restore would refuse out of the state', () => {
+			const t = testChart();
+			const series = t.chart.addSeries('line', { id: 'main', lineWidth: Number.NaN, color: '#ff0000' });
+			series.applyOptions({ lineStyle: 'dashdot' as never });
+			series.addIndicator('sma', { id: 'average', outputs: { value: { lineWidth: Infinity, color: '#00ff00' } } });
+			const state = stored(t.chart.saveState());
+			expect(state.series![0]!.options).toMatchObject({ color: '#ff0000', lineWidth: 2, lineStyle: 'solid' });
+			expect(state.indicators![0]!.outputs.value).toMatchObject({ color: '#00ff00', lineWidth: 1.5 });
+			const other = testChart();
+			other.chart.restoreState(state);
+			expect(stored(other.chart.saveState())).toEqual(state);
+		});
+	});
+
 	describe('what cannot be saved', () => {
 		it('keeps formatters, the size and the engine options of the chart it restores into', async () => {
 			const { state } = await configured();

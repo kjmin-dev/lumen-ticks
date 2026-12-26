@@ -12,6 +12,8 @@ import {
 	type DrawingType,
 	type DrawingsApi,
 	POINT_COUNTS,
+	drawingOptions,
+	takeOptions,
 } from './types.js';
 
 /** Hit tolerance around lines and handles, in CSS pixels, for a mouse and for touch or a pen. */
@@ -273,10 +275,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		if (!Object.hasOwn(POINT_COUNTS, type)) {
 			throw new Error(`lumen-ticks: unknown drawing type "${String(type)}"`);
 		}
+		// Checked here rather than at the press that makes the drawing.
+		const checked = takeOptions(options ?? {}, drawingOptions(type));
 		this.cancelTool();
 		this._endDrag(false);
 		this._tool = type;
-		this._toolOptions = options;
+		this._toolOptions = checked;
 		this._state = ARMED;
 		this.cursor = 'crosshair';
 		this._host.times.active = true;

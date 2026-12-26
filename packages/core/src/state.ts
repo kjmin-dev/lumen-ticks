@@ -6,6 +6,7 @@ import {
 	type DrawingType,
 	POINT_COUNTS,
 	drawingOptions,
+	takeOptions,
 } from './drawings/types.js';
 import type { SourceColumn } from './indicators.js';
 import type { SessionSchedule, TradingSession } from './model/sessions.js';
@@ -19,6 +20,7 @@ import {
 	type LocalizationOptions,
 } from './options.js';
 import type { PriceRange } from './price-axes.js';
+import { type Plain, type Where, conform, isPlain } from './shared/conform.js';
 import type { MarkSeriesState } from './marks/state.js';
 import { type AnySeriesOptions, type SeriesType, defaultSeriesOptions } from './series.js';
 
@@ -180,110 +182,12 @@ export interface RestoreContext {
 	outputDefaults(info: IndicatorInfo, output: number): LineOptions | HistogramOptions;
 }
 
-type Plain = Record<string, unknown>;
-
-function isPlain(value: unknown): value is Plain {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function fail(path: string, reason: string): never {
 	throw new Error(`lumen-ticks: invalid chart state: ${path} ${reason}`);
 }
 
-const LINE_STYLES = ['solid', 'dotted', 'dashed'];
-const SCALE_MODES = ['normal', 'logarithmic', 'percentage', 'indexed'];
-const ALIGNMENTS = ['left', 'center', 'right'];
-
-/** Values of the options that take one of a few strings, by key; `crosshair.mode` by its path. */
-const CHOICES: Readonly<Record<string, readonly string[]>> = {
-	theme: ['light', 'dark', 'auto'],
-	style: LINE_STYLES,
-	lineStyle: LINE_STYLES,
-	priceLineStyle: LINE_STYLES,
-	lineType: ['simple', 'step'],
-	position: ['left', 'right'],
-	horzAlign: ALIGNMENTS,
-	vertAlign: ['top', 'center', 'bottom'],
-	mode: SCALE_MODES,
-	'crosshair.mode': ['normal', 'magnet', 'nearest', 'hidden'],
-};
-
 const SOURCE_COLUMN_NAMES: readonly string[] = ['time', 'open', 'high', 'low', 'close', 'volume', 'value'];
 const SERIES_TYPES: readonly string[] = ['candlestick', 'line', 'histogram'];
-
-/** Where a value is in a state, for an error: made only when there is one, as most values are right. */
-type Where = () => string;
-
-/**
- * Copy of `value` with the keys `template` has, each holding a value of the kind it holds there: a
- * finite number, a string (one of its choices, where it has some), a boolean, an array of finite
- * numbers, or an object checked the same way. Keys the template lacks are left out, and so are those
- * it holds null for, which are not saved. A value of another kind throws when `strict`, and is left
- * out otherwise. `where` says where `value` is, and `parent` is the key it is under. Written into
- * `result` when given, over what it holds.
- */
-function conform(
-	value: unknown,
-	template: Plain,
-	where: Where,
-	strict: boolean,
-	parent = '',
-	result: Plain = {},
-): Plain {
-	if (!isPlain(value)) {
-		if (strict) {
-			fail(where(), 'must be an object');
-		}
-		return result;
-	}
-	// The template's keys, read from the value: a key of the value the template lacks is never looked at.
-	for (const key in template) {
-		const given = value[key];
-		if (given === undefined || !Object.hasOwn(value, key)) {
-			continue;
-		}
-		const model = template[key];
-		let kind: string;
-		if (typeof model === 'number') {
-			if (typeof given === 'number' && Number.isFinite(given)) {
-				result[key] = given;
-				continue;
-			}
-			kind = 'a finite number';
-		} else if (typeof model === 'string') {
-			const choices = CHOICES[key === 'mode' && parent === 'crosshair' ? 'crosshair.mode' : key];
-			if (typeof given === 'string' && (choices === undefined || choices.includes(given))) {
-				result[key] = given;
-				continue;
-			}
-			kind = choices === undefined ? 'a string' : `one of ${choices.join(', ')}`;
-		} else if (typeof model === 'boolean') {
-			if (typeof given === 'boolean') {
-				result[key] = given;
-				continue;
-			}
-			kind = 'a boolean';
-		} else if (Array.isArray(model)) {
-			if (Array.isArray(given) && given.every(item => typeof item === 'number' && Number.isFinite(item))) {
-				result[key] = [...(given as number[])];
-				continue;
-			}
-			kind = 'an array of finite numbers';
-		} else if (isPlain(model)) {
-			if (isPlain(given)) {
-				result[key] = conform(given, model, () => `${where()}.${key}`, strict, key);
-				continue;
-			}
-			kind = 'an object';
-		} else {
-			continue;
-		}
-		if (strict) {
-			fail(`${where()}.${key}`, `must be ${kind}`);
-		}
-	}
-	return result;
-}
 
 /** A session schedule, or the keys of one, checked for shape; its times are checked when it is compiled. */
 function conformSchedule(value: unknown, where: Where, strict: boolean): Partial<SessionSchedule> | undefined {
@@ -354,7 +258,7 @@ const OPTIONS_TEMPLATE: Plain = (() => {
  */
 export function chartStateOptions(input: unknown, strict: boolean): ChartStateOptions {
 	const path = 'options';
-	const result = conform(input, OPTIONS_TEMPLATE, () => path, strict);
+	const result = conform(input, OPTIONS_TEMPLATE, () => path, strict ? fail : null);
 	if (!isPlain(input)) {
 		return result;
 	}
@@ -368,7 +272,7 @@ export function chartStateOptions(input: unknown, strict: boolean): ChartStateOp
 					scales[id],
 					BASE_OPTIONS.priceScale as unknown as Plain,
 					() => `${path}.priceScales.${id}`,
-					strict,
+					strict ? fail : null,
 				);
 			}
 		}
@@ -386,11 +290,16 @@ export function chartStateOptions(input: unknown, strict: boolean): ChartStateOp
 	return result;
 }
 
+/** The options of a series as a state holds them: those a restore would refuse are left out, for their defaults. */
+export function savedSeriesOptions<T extends AnySeriesOptions>(defaults: T, options: object): T {
+	return { ...defaults, ...conform(options, defaults as unknown as Plain, () => '', null) };
+}
+
 /** Every option of a series: its defaults, then what `value` sets of them. */
 function seriesOptions(defaults: object, value: unknown, where: Where): AnySeriesOptions {
 	return {
 		...defaults,
-		...(value === undefined ? undefined : conform(value, defaults as Plain, where, true)),
+		...(value === undefined ? undefined : conform(value, defaults as Plain, where, fail)),
 	} as unknown as AnySeriesOptions;
 }
 
@@ -575,8 +484,6 @@ function planIndicators(value: unknown, seriesIds: ReadonlySet<string>, context:
 	});
 }
 
-const DRAWING_OPTIONS_TEMPLATE = drawingOptions('trendLine', undefined) as unknown as Plain;
-
 function planDrawings(value: unknown): DrawingPlan[] {
 	const ids = new Set<string>();
 	const entries = list(value, 'drawings');
@@ -617,9 +524,9 @@ function planDrawings(value: unknown): DrawingPlan[] {
 			fail(where(), `is not a drawing: ${(error as Error).message.replace('lumen-ticks: ', '')}`);
 		}
 		// The defaults of the tool, then what the state sets, in one object.
-		const style = drawingOptions(type as DrawingType, undefined);
+		const style = drawingOptions(type as DrawingType);
 		if (entry.options !== undefined) {
-			conform(entry.options, DRAWING_OPTIONS_TEMPLATE, options, true, '', style as unknown as Plain);
+			takeOptions(entry.options, style, options, fail);
 		}
 		plans.push({
 			id,
@@ -635,19 +542,20 @@ function planDrawings(value: unknown): DrawingPlan[] {
 	return plans;
 }
 
+function range(entry: unknown, path: string): { from: number; to: number } {
+	if (!isPlain(entry) || !Number.isFinite(entry.from) || !Number.isFinite(entry.to)) {
+		fail(path, 'must have a finite from and to');
+	}
+	if (!((entry.from as number) < (entry.to as number))) {
+		fail(path, 'must have its from below its to');
+	}
+	return { from: entry.from as number, to: entry.to as number };
+}
+
 function planView(value: unknown): ViewState {
 	if (!isPlain(value)) {
 		fail('view', 'must be an object');
 	}
-	const range = (entry: unknown, path: string): { from: number; to: number } => {
-		if (!isPlain(entry) || !Number.isFinite(entry.from) || !Number.isFinite(entry.to)) {
-			fail(path, 'must have a finite from and to');
-		}
-		if (!((entry.from as number) < (entry.to as number))) {
-			fail(path, 'must have its from below its to');
-		}
-		return { from: entry.from as number, to: entry.to as number };
-	};
 	const timeRange = value.timeRange ?? null;
 	const prices = value.priceRanges ?? {};
 	if (!isPlain(prices)) {

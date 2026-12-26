@@ -36,7 +36,9 @@ Tools: `trendLine`, `ray`, `extendedLine`, `horizontalLine`, `verticalLine`, `re
 `parallelChannel` (three points: the third sets the width), `fibRetracement` (`levels` option),
 `text` and `priceRange` (change, percentage and bars). Every drawing takes `color`, `lineWidth`,
 `lineStyle`, `fillColor`, `text`, `textColor`, `fontSize`, `visible`, `locked` and `autoscale`, and
-has a `zIndex`.
+has a `zIndex`. `add`, `applyOptions` and `startTool` throw for a value of the wrong kind (a `lineWidth`
+that is not a finite number, an unknown `lineStyle`) and change nothing, so what is on a chart can
+always be saved and [restored](save-restore.md). Options a drawing does not have are ignored.
 
 With the pointer: hovering a drawing shows its handles, pressing selects it, dragging moves it by
 whole bars, and dragging a handle moves that point. What is dragged stays under the pointer while new

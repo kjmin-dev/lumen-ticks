@@ -7,7 +7,7 @@ import type { TimeIndex } from './model/time-index.js';
 import type { TimeScale } from './model/time-scale.js';
 import { type ChartOptions, type DeepPartial, mergeOptions, resolveOptions, shallowEqual } from './options.js';
 import type { PriceAxes } from './price-axes.js';
-import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType } from './series.js';
+import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType, defaultSeriesOptions } from './series.js';
 import type { ChartSettings } from './settings.js';
 import {
 	CHART_STATE_VERSION,
@@ -20,6 +20,7 @@ import {
 	type ViewState,
 	chartStateOptions,
 	planRestore,
+	savedSeriesOptions,
 } from './state.js';
 
 import type { HeatmapSeriesApi, ScatterSeriesApi } from './marks/series.js';
@@ -95,12 +96,19 @@ export class StateIo {
 			state.series = [];
 			units.forEach((unit, order) => {
 				if (unit instanceof Series) {
-					state.series!.push({ id: unit.id, type: unit.type, options: { ...unit.seriesOptions }, pane: 0, order });
+					const options = savedSeriesOptions(defaultSeriesOptions(unit.type), unit.seriesOptions);
+					state.series!.push({ id: unit.id, type: unit.type, options, pane: 0, order });
 				}
 			});
 		}
 		if (parts === undefined || parts.includes('indicators')) {
 			state.indicators = this._indicators.save(indicator => units.indexOf(indicator));
+			for (const { name, outputs } of state.indicators) {
+				const info = this._indicators.definition(name)!;
+				info.outputs.forEach((output, i) => {
+					outputs[output.name] = savedSeriesOptions(outputSeriesDefaults(info, i), outputs[output.name]!);
+				});
+			}
 		}
 		if (parts === undefined || parts.includes('drawings')) {
 			state.drawings = this._primitives.drawings?.toJSON() ?? [];
