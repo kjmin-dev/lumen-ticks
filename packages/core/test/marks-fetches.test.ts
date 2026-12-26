@@ -110,6 +110,37 @@ describe('marks fetched again from a datafeed', () => {
 		expect(series.fetchBackoff).toBe(30_000);
 	});
 
+	it('holds the requests of a series back while it waits out a pause, and sends them when it ends', async () => {
+		const asked: number[] = [];
+		series.datafeed = {
+			getMarks: ({ from }) => {
+				asked.push(from);
+				return Promise.reject(new Error('offline'));
+			},
+		};
+		const ask = (id: number): void =>
+			fetches.handle(event({ marksFetch: [{ id, series: 7, from: id, to: id, count: 1 }] }));
+		ask(1);
+		await vi.advanceTimersByTimeAsync(0);
+		// The view moves on: other marks are needed, and some of them not any more.
+		ask(2);
+		ask(3);
+		ask(4);
+		fetches.handle(event({ marksCancel: [3] }));
+		await vi.advanceTimersByTimeAsync(999);
+		expect(asked).toEqual([1]);
+		expect([fetches.fetching, series.retries]).toEqual([0, 0]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(asked).toEqual([1, 2, 4]);
+		expect([series.fetchBackoff, series.retries]).toEqual([2000, 1]);
+		// New data for the series: the pause, and what waited for it, went with the old.
+		ask(5);
+		fetches.abort(series);
+		ask(6);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(asked).toEqual([1, 2, 4, 6]);
+	});
+
 	it('warns of marks that differ from those let go, and pauses before asking again', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		series.datafeed = { getMarks: () => Promise.resolve(ROWS) };

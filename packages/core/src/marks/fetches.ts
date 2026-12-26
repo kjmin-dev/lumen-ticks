@@ -55,9 +55,10 @@ export class MarkFetches {
 	private readonly _requests = new Map<number, Fetch>();
 	/** Marks handed back, by request id, until the engine says whether it took them. */
 	private readonly _answered = new Map<number, FetchingSeries>();
-	private readonly _timers = new Set<ReturnType<typeof setTimeout>>();
-	/** Series waiting out a pause, whose view asks again when it ends. */
-	private readonly _pausing = new Set<FetchingSeries>();
+	/** Series waiting out a pause, and the timer that ends it: then what waited is sent, and the view asks again. */
+	private readonly _pausing = new Map<FetchingSeries, ReturnType<typeof setTimeout>>();
+	/** Requests that came during a pause of their series, in order, by id. */
+	private readonly _waiting = new Map<number, MarksFetchRequest>();
 	private readonly _engine: () => EngineClient | null;
 	private readonly _series: (engineId: number) => FetchingSeries | undefined;
 	private readonly _settled: () => void;
@@ -103,6 +104,11 @@ export class MarkFetches {
 		const engine = this._engine();
 		const series = this._series(request.series);
 		if (engine === null || series === undefined || this._requests.has(request.id)) {
+			return;
+		}
+		if (this._pausing.has(series)) {
+			// A view that moves asks for other marks meanwhile: the datafeed that just failed gets its pause.
+			this._waiting.set(request.id, request);
 			return;
 		}
 		const datafeed = series.datafeed;
@@ -161,16 +167,22 @@ export class MarkFetches {
 			return;
 		}
 		series.fetchBackoff = Math.min(RETRY_MAX_MS, Math.max(RETRY_MIN_MS, series.fetchBackoff * 2));
-		this._pausing.add(series);
 		const timer = setTimeout(() => {
-			this._timers.delete(timer);
 			this._pausing.delete(series);
+			for (const request of this._waiting.values()) {
+				if (request.series === series.engineId) {
+					// Deleting the entry being visited is safe while iterating a Map.
+					this._waiting.delete(request.id);
+					this._fetch(request);
+				}
+			}
 			series.retry();
 		}, series.fetchBackoff);
-		this._timers.add(timer);
+		this._pausing.set(series, timer);
 	}
 
 	private _abort(id: number): void {
+		this._waiting.delete(id);
 		const entry = this._requests.get(id);
 		if (entry === undefined) {
 			return;
@@ -181,8 +193,19 @@ export class MarkFetches {
 		this._settled();
 	}
 
-	/** Aborts the requests of a series, or of every series. */
+	/** Aborts the requests of a series, or of every series, and ends its pause: its next marks are others. */
 	public abort(series: FetchingSeries | null): void {
+		for (const [paused, timer] of this._pausing) {
+			if (series === null || paused === series) {
+				clearTimeout(timer);
+				this._pausing.delete(paused);
+			}
+		}
+		for (const request of this._waiting.values()) {
+			if (series === null || request.series === series.engineId) {
+				this._waiting.delete(request.id);
+			}
+		}
 		for (const [id, entry] of this._requests) {
 			if (series === null || entry.series === series) {
 				this._abort(id);
@@ -193,10 +216,5 @@ export class MarkFetches {
 	public destroy(): void {
 		this.abort(null);
 		this._answered.clear();
-		for (const timer of this._timers) {
-			clearTimeout(timer);
-		}
-		this._timers.clear();
-		this._pausing.clear();
 	}
 }

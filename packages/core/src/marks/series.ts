@@ -426,8 +426,8 @@ export abstract class MarkSeries {
 		if (options !== undefined && 'datafeed' in options) {
 			this.datafeed = options.datafeed ?? null;
 			fetchable = this.datafeed !== null;
-			this._host.abortFetches(this);
 		}
+		this._host.abortFetches(this);
 		this.fetchBackoff = 0;
 		this._host.engine()?.changeMarks(this.engineId, { op: 'set', data, fetchable });
 		this._replaced();

@@ -124,7 +124,8 @@ file differ, this one says what the library does now. The measurements are in
   back, any deferred coarse view is materialized immediately before sending the `notice`, preventing
   thrashing under tight limits. A request the view left is cancelled (`marksCancel`), and a failure
   or refusal pauses the series' next request, 1 s doubling to 30 s, once per round of requests
-  however many of them failed.
+  however many of them failed. Requests that come during the pause, of a view that moves on, wait for
+  its end; new data for the series ends it.
 - **Waiting.** A removal or in-place correction that would read, move or rebuild from marks let go
   (including evicted coarse chunks and their level-0 dependencies) is queued while those chunks are
   fetched; later changes wait behind it, and `setData` drops them. It asks for the chunks at its
