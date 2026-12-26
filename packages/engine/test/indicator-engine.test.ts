@@ -420,6 +420,22 @@ describe('indicator engine', () => {
 		expect(checkLevel(core, model, added, 3)).toBeNull();
 	});
 
+	it('builds the level a prepend adds from every bucket of the level below', () => {
+		// Few bars, then history page by page: the last page takes the timeline past 256 bars.
+		const { core, model, added } = loaded(10);
+		for (const count of [190, 190]) {
+			const data = candles(count, count, model.columns[0]![0]! - count * MIN);
+			model.prepend(data, count);
+			run(core, { type: 'prepend', series: MAIN, count, data: data.slice() });
+			drain(core);
+		}
+		const levels = levelCount(model.end - model.first);
+		expect(levels).toBe(3);
+		for (let level = 1; level <= levels; level++) {
+			expect(checkLevel(core, model, added, level)).toBeNull();
+		}
+	});
+
 	it('covers what two prepends changed in its input when the second comes before it was recomputed', () => {
 		const { core, model, added } = loaded(3 * CHUNK_ROWS, [
 			{ definition: definition('sma'), values: { period: 60 }, inputs: ['close'] },

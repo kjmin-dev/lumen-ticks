@@ -569,8 +569,8 @@ export class IndicatorEngine {
 			}
 			this._advance(runner, instance.store, end);
 			instance.changed = from;
-			this._ensureLevels(instance.pyramid, instance.store);
 			this._refreshLevels(instance.pyramid, instance.store, from, end);
+			this._ensureLevels(instance.pyramid, instance.store);
 			this._specs(instance, from, end, specs, levels);
 		}
 	}
@@ -806,8 +806,8 @@ export class IndicatorEngine {
 			}
 			runner.provisional();
 			this._put(runner, store, end - 1, end);
-			this._ensureLevels(pyramid, store);
 			this._refreshLevels(pyramid, store, Math.min(from, end - 1), end);
+			this._ensureLevels(pyramid, store);
 			this._swap(instance, runner, store, pyramid);
 			return;
 		}
@@ -907,8 +907,8 @@ export class IndicatorEngine {
 		}
 		store.write(values, rows, liveFirst - first, rows, liveFirst);
 		instance.runner!.adoptHead(runner, to);
-		this._ensureLevels(instance.pyramid, store);
 		this._refreshLevels(instance.pyramid, store, first, to);
+		this._ensureLevels(instance.pyramid, store);
 		instance.job = null;
 		this._inputChanged(instance, to);
 		this._swapped = true;
@@ -1004,7 +1004,10 @@ export class IndicatorEngine {
 		}
 	}
 
-	/** Gives a pyramid the levels the main timeline needs, each built from the level below. */
+	/**
+	 * Gives a pyramid the levels the main timeline needs, each built from the level below, which
+	 * must hold every bucket of the store by then: refresh the levels there first.
+	 */
 	private _ensureLevels(pyramid: Pyramid, store: ChunkedStore): void {
 		const wanted = levelCount(this._host.end() - this._host.first());
 		while (pyramid.levels.length < wanted) {
