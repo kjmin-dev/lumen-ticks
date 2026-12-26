@@ -93,6 +93,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	private _startTimes = new Float64Array(3);
 	private _startPrices = new Float64Array(3);
 	private _startLogical = new Float64Array(3);
+	/** Where a drag puts the points: time and price of each. */
+	private readonly _targets = new Float64Array(6);
 	private _zMin = 0;
 	private _zMax = 0;
 	/** Index, time and price of the point under the pointer (see `_pointAt`). */
@@ -801,16 +803,33 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			// The whole drawing moves by whole bars, and by the pointer's distance on the price axis.
 			const shift = Math.round(view.xToLogical(x) - view.xToLogical(this._pressX));
 			const dy = y - this._pressY;
+			const targets = this._targets;
 			for (let k = 0; k < drawing.count; k++) {
-				const start = this._startLogical[k]!;
-				const position = start + shift;
-				const time = shift === 0 ? this._startTimes[k]! : view.logicalToTime(position);
+				const at = 2 * k;
+				const position = this._startLogical[k]! + shift;
+				const start = this._startTimes[k]!;
+				let time = shift === 0 ? start : times.timeAt(position, null);
+				if (time === time) {
+					times.seed(time, position);
+				} else {
+					// The chart holds only the bars around the view, and this point is on none of them: a
+					// bucket held there or the usual spacing tells about when, and the engine where that is.
+					time = view.logicalToTime(position);
+					if (time !== time) {
+						time = times.shifted(start, shift);
+					}
+					times.estimate(time, position);
+				}
 				const price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
 				if (time !== time || price !== price) {
+					// All points move or none does, or the drawing would change its shape.
 					return;
 				}
-				times.seed(time, position);
-				drawing.setPoint(k, time, price);
+				targets[at] = time;
+				targets[at + 1] = price;
+			}
+			for (let k = 0; k < drawing.count; k++) {
+				drawing.setPoint(k, targets[2 * k]!, targets[2 * k + 1]!);
 			}
 		}
 		drawing.pointsChanged();

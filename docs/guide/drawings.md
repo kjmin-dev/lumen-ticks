@@ -79,7 +79,8 @@ Points are stored as times, not bar indexes, so a drawing stays where it was thr
 bars removed and a new resolution: a time between two bars sits between them, a time past the last
 bar sits in the future at the spacing of the last bars (and stays there while bars arrive at that
 spacing). The chart holds only the bars around the view, so a point far from it is looked up in
-the data engine; such a drawing appears a frame later.
+the data engine; such a drawing appears a frame later. Dragging a drawing moves all of its points,
+those far from the view by the same number of bars at the usual spacing of the bars.
 
 Drawings have a canvas of their own between the series and the crosshair. Hovering redraws only the
 crosshair's layer, and a drawing being dragged moves to that layer, so the others are not redrawn

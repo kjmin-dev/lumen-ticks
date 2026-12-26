@@ -69,6 +69,27 @@ describe('time index', () => {
 		expect(index.timeAt(-2, null)).toBe(-2 * MIN);
 	});
 
+	it('places a time where it is thought to be until the engine says where it is', () => {
+		const index = new TimeIndex();
+		const engine = new FakeEngine();
+		index.setTimeline(1, 0, 1000);
+		index.setWindow(window(500, 200));
+		index.active = true;
+		expect(index.shifted(10 * MIN, 5)).toBeNaN();
+		index.flush(engine);
+		engine.answer(index, 0, 1000);
+		expect(index.shifted(10 * MIN, 5)).toBe(15 * MIN);
+		index.estimate(15 * MIN, 17);
+		expect(index.lookup(15 * MIN)).toBe(17);
+		index.flush(engine);
+		expect(engine.asked.map(a => a.times)).toEqual([[15 * MIN]]);
+		engine.answer(index, 0, 1000);
+		expect(index.lookup(15 * MIN)).toBe(15);
+		// What is known stays.
+		index.estimate(15 * MIN, 17);
+		expect(index.lookup(15 * MIN)).toBe(15);
+	});
+
 	it('keeps positions inside the bars both timelines share, and asks again for the others', () => {
 		const index = new TimeIndex();
 		const engine = new FakeEngine();

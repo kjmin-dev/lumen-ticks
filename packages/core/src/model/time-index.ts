@@ -229,6 +229,32 @@ export class TimeIndex {
 	}
 
 	/**
+	 * Records about where a time is that is not known yet, so what stands on it has a place until
+	 * the engine is asked, which the next lookup does.
+	 */
+	public estimate(time: number, position: number): void {
+		if (time !== time || position !== position) {
+			return;
+		}
+		let slot = this._slots.get(time);
+		if (slot === undefined) {
+			slot = this._add(time);
+			this._states[slot] = STALE;
+		}
+		if (this._states[slot] !== VALID) {
+			this._positions[slot] = position;
+		}
+	}
+
+	/**
+	 * The time `bars` bars after `time` at the typical spacing of the bars, for a time whose own bars
+	 * are not held. NaN before the ends of the timeline are known.
+	 */
+	public shifted(time: number, bars: number): number {
+		return this._ends ? time + Math.round(bars * this._tailInterval) : NaN;
+	}
+
+	/**
 	 * Time at a logical position: the bar's time for a whole index inside the held rows, interpolated
 	 * between bars, extrapolated beyond the ends; NaN when the rows there are not held and the ends
 	 * are not known. `coarse`, a window of buckets, answers approximately where the raw rows do not.

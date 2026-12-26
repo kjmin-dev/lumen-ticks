@@ -367,6 +367,47 @@ describe('drawings on a chart', () => {
 			expect(box.points()).toEqual(points);
 		});
 
+		it.each([
+			[1000, 19_960],
+			[19_960, 1000],
+		])('moves every point of a drawing, one on a bar the chart does not hold too (%i to %i)', async (first, second) => {
+			// Bar 1000 is far from the last hundred: the page's thread does not hold it.
+			series.setData(candles(20_000));
+			t.chart.timeScale().setVisibleLogicalRange({ from: 19_900, to: 19_999 });
+			await t.settle();
+			const line = t.chart.drawings().add(trend(first, second, 100, 100));
+			await t.settle();
+			const from = at(t, 19_930, 100);
+			const to = { x: at(t, 19_940, 100).x, y: from.y + 12 };
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', to.x, to.y);
+			t.runFrames();
+			t.pointer('pointerup', to.x, to.y);
+			await t.settle();
+			const points = line.points();
+			expect(points.map(point => point.time)).toEqual([(first + 10) * MINUTE, (second + 10) * MINUTE]);
+			expect(logical(line)).toEqual([first + 10, second + 10]);
+			expect(points[0]!.price).toBeLessThan(100);
+			expect(points[1]!.price).toBe(points[0]!.price);
+		});
+
+		it('moves a horizontal line placed long ago with the pointer, sideways or not', async () => {
+			series.setData(candles(20_000));
+			t.chart.timeScale().setVisibleLogicalRange({ from: 19_900, to: 19_999 });
+			await t.settle();
+			const line = t.chart.drawings().add({ type: 'horizontalLine', points: [{ time: 1000 * MINUTE, price: 100 }] });
+			await t.settle();
+			const from = at(t, 19_930, 100);
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', from.x + 25, from.y + 40);
+			t.runFrames();
+			t.pointer('pointerup', from.x + 25, from.y + 40);
+			t.runFrames();
+			expect(line.points()[0]!.price).toBeCloseTo(t.chart.priceScale().coordinateToPrice(from.y + 40)!, 6);
+		});
+
 		it('puts a drawing back where it was on Escape during a drag', async () => {
 			const drawings = t.chart.drawings();
 			const line = drawings.add(trend(920, 980));
