@@ -215,6 +215,27 @@ describe('indicators on a chart', () => {
 		expect(strokes('#777777')).toBe(0);
 	});
 
+	it('reads the mean prices of candles, and the value of a line by the same names', async () => {
+		const data = candles(300);
+		const series = chart.addSeries('candlestick');
+		series.setData(data);
+		const compare = chart.addSeries('line');
+		compare.setData({ time: data.time, value: data.close });
+		const read = (input: 'hl2' | 'hlc3' | 'ohlc4') => [
+			series.addIndicator('sma', { params: { period: 1 }, inputs: [input] }),
+			series.addIndicator('sma', { params: { period: 1 }, inputs: [{ series: compare, column: input }] }),
+		];
+		const added = (['hl2', 'hlc3', 'ohlc4'] as const).map(read);
+		await settle();
+		const [open, high, low, close] = [data.open, data.high, data.low, data.close].map(column => column[299]!);
+		const means = [(high! + low!) / 2, (high! + low! + close!) / 3, (open! + high! + low! + close!) / 4];
+		means.forEach((mean, i) => {
+			expect(added[i]![0]!.output().lastValue()).toBeCloseTo(mean, 10);
+			expect(added[i]![1]!.output().lastValue()).toBe(close);
+		});
+		expect(added[1]![0]!.options().inputs).toEqual(['hlc3']);
+	});
+
 	it('refuses unknown indicators, parameters out of bounds and inputs that read later indicators', () => {
 		const series = chart.addSeries('candlestick');
 		expect(() => series.addIndicator('nope')).toThrow(/Unknown indicator/);

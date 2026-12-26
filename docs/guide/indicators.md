@@ -26,15 +26,39 @@ detail like any other, drawn on the price pane as lines (MACD's histogram as a h
 included in autoscale. While an indicator is being recomputed its old values stay on screen;
 `chart.whenIdle()` resolves once the new ones are drawn.
 
-Built-in: `sma`, `ema`, `wma`, `rsi`, `macd` (outputs `macd`, `signal`, `histogram`), `bollinger`
-(`upper`, `middle`, `lower`), `atr`, `stochastic` (`k`, `d`), `vwap` (restarting every UTC day by
-default; `anchor` in milliseconds, 0 for never), `highest` and `lowest`. An input reads a column of
-the source by default (`close`, or `high`, `low`, `close` for ATR and Stochastic); pass
-`inputs: ['high']`, `inputs: [{ series: other, column: 'close' }]` or `inputs: [someIndicator.output()]`
-to read something else. Missing bars and the warm-up read as gaps (NaN). Values are deterministic:
-incremental updates give the same bits as a full computation. An input can also read trades or a
-book per bar, `inputs: [{ series: trades, column: 'count' }]`: see
+An input reads a column of the source by default (`close`, or `high`, `low`, `close` for ATR and
+Stochastic); pass `inputs: ['high']`, `inputs: [{ series: other, column: 'close' }]` or
+`inputs: [someIndicator.output()]` to read something else. The columns are `time`, `open`, `high`,
+`low`, `close`, `volume`, and three means of a bar's prices: `hl2` (high and low), `hlc3` (high, low
+and close) and `ohlc4` (all four), so `inputs: ['hlc3']` averages typical prices. On a line or
+histogram every price name reads its value. An input can also read trades or a book per bar,
+`inputs: [{ series: trades, column: 'count' }]`: see
 [indicators over marks](heatmap-scatter.md#indicators-over-marks).
+
+Missing bars and the warm-up read as gaps (NaN). Values are deterministic: incremental updates give
+the same bits as a full computation.
+
+## Built-in indicators
+
+| Name         | Default inputs                           | Parameters (defaults)                  | Outputs                       |
+| ------------ | ---------------------------------------- | -------------------------------------- | ----------------------------- |
+| `sma`        | `close`                                  | `period` 20                            | `value`                       |
+| `ema`        | `close`                                  | `period` 20                            | `value`                       |
+| `wma`        | `close`                                  | `period` 20                            | `value`                       |
+| `rsi`        | `close`                                  | `period` 14                            | `value`                       |
+| `macd`       | `close`                                  | `fast` 12, `slow` 26, `signal` 9       | `macd`, `signal`, `histogram` |
+| `bollinger`  | `close`                                  | `period` 20, `multiplier` 2            | `upper`, `middle`, `lower`    |
+| `atr`        | `high`, `low`, `close`                   | `period` 14                            | `value`                       |
+| `stochastic` | `high`, `low`, `close`                   | `kPeriod` 14, `kSmooth` 1, `dPeriod` 3 | `k`, `d`                      |
+| `vwap`       | `high`, `low`, `close`, `volume`, `time` | `anchor` 86400000                      | `value`                       |
+| `highest`    | `high`                                   | `period` 20                            | `value`                       |
+| `lowest`     | `low`                                    | `period` 20                            | `value`                       |
+
+Exponential averages start from the simple average of their first `period` values, and RSI and ATR
+smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
+multiple of `anchor` milliseconds of UTC time, by default every UTC day, and never with 0.
+
+## Histograms of your own data
 
 A histogram series is also available for your own data, for example volume:
 `chart.addSeries('histogram', { color: '#26a69a', negativeColor: '#ef5350', base: 0 })`.

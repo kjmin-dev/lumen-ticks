@@ -15,7 +15,7 @@ import {
 } from '@lumen-ticks/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { counts } from './fixtures/plugin';
-import { random, run } from './helpers';
+import { line, random, run } from './helpers';
 
 /** Module loading goes through the bundler's transform, which can take a while on a busy machine. */
 const WAIT = { timeout: 10_000 };
@@ -94,6 +94,9 @@ function specs(): Spec[] {
 	list.push({ definition: list[byName('ema')]!.definition, values: { period: 5 }, inputs: [[byName('macd'), 1]] });
 	list.push({ definition: list[byName('wma')]!.definition, values: { period: 7 }, inputs: [list.length - 2] });
 	list.push({ definition: smaDef, values: { period: 50 }, inputs: ['high'] });
+	for (const input of ['hl2', 'hlc3', 'ohlc4']) {
+		list.push({ definition: smaDef, values: { period: 1 }, inputs: [input] });
+	}
 	return list;
 }
 
@@ -105,6 +108,26 @@ interface Added {
 
 const MAIN = 1;
 let nextId = 100;
+
+/** `best` of two values, or the one that is not missing. */
+function merged(x: number, y: number, best: (x: number, y: number) => number): number {
+	return x !== x ? y : y !== y ? x : best(x, y);
+}
+
+/** Values of a source column by name: a column of the model, or the mean of some of its prices. */
+function sourceValues(model: Model, name: string): number[] {
+	const [, open, high, low, close] = model.columns as [number[], number[], number[], number[], number[]];
+	switch (name) {
+		case 'hl2':
+			return high.map((value, i) => (value + low[i]!) / 2);
+		case 'hlc3':
+			return high.map((value, i) => (value + low[i]! + close[i]!) / 3);
+		case 'ohlc4':
+			return high.map((value, i) => (open[i]! + (value + low[i]!) + close[i]!) / 4);
+		default:
+			return model.columns[SOURCE_COLUMNS[name]!]!;
+	}
+}
 
 const definition = (name: string): IndicatorDefinition => BUILTIN_INDICATORS.find(d => d.name === name)!;
 
@@ -133,7 +156,7 @@ function expected(model: Model, added: Added[]): Float64Array[][] {
 	for (const { spec } of added) {
 		const inputs = spec.inputs.map(input => {
 			if (typeof input === 'string') {
-				return model.columns[SOURCE_COLUMNS[input]!]!;
+				return sourceValues(model, input);
 			}
 			const [index, output] = typeof input === 'number' ? [input, 0] : input;
 			return results[index]![output]!;
@@ -577,6 +600,57 @@ describe('indicator engine', () => {
 		drain(core);
 		const event = run(core, { type: 'window', level: 0, start: 0, count: 6, capacity: 6 });
 		expect(Array.from(block(event, 61))).toEqual([10, NaN, 20, NaN, 30, NaN]);
+	});
+
+	it('reads the mean prices of a secondary series from its merged bars, and the value of a line', () => {
+		const core = new EngineCore();
+		const count = 100;
+		run(core, { type: 'add', series: MAIN, kind: 'line' });
+		run(core, {
+			type: 'set',
+			series: MAIN,
+			count,
+			data: line(
+				Array.from({ length: count }, (_, i) => i * 10),
+				Array(count).fill(7),
+			),
+		});
+		run(core, { type: 'add', series: 2, kind: 'ohlcv' });
+		// Two bars to each main bar, and one without a high among them.
+		const bars = candles(2 * count, 5);
+		bars.subarray(0, 2 * count).set(Array.from({ length: 2 * count }, (_, i) => i * 5));
+		bars[2 * count * 2 + 50] = NaN;
+		bars[2 * count * 2 + 51] = NaN;
+		run(core, { type: 'set', series: 2, count: 2 * count, data: bars.slice() });
+		const price = (c: number, i: number): number => bars[c * 2 * count + i]!;
+		const names = ['hl2', 'hlc3', 'ohlc4'];
+		for (const [i, name] of names.entries()) {
+			for (const [series, id] of [
+				[2, 100],
+				[MAIN, 200],
+			] as const) {
+				const inputs = [{ series, column: SOURCE_COLUMNS[name]! }];
+				run(core, { type: 'indicator', id: id + 2 * i, name: 'sma', params: [1], inputs, outputs: [id + 2 * i + 1] });
+			}
+		}
+		drain(core);
+		const event = run(core, { type: 'window', level: 0, start: 0, count, capacity: count });
+		const got = names.map((_, i) => block(event, 101 + 2 * i));
+		for (let k = 0; k < count; k++) {
+			const [a, b] = [2 * k, 2 * k + 1];
+			const open = merged(price(1, a), price(1, b), x => x);
+			const high = merged(price(2, a), price(2, b), Math.max);
+			const low = merged(price(3, a), price(3, b), Math.min);
+			const close = merged(price(4, a), price(4, b), (_, y) => y);
+			expect(got.map(values => values[k])).toEqual([
+				(high + low) / 2,
+				(high + low + close) / 3,
+				(open + (high + low) + close) / 4,
+			]);
+		}
+		expect(got[0]![25]).toBeNaN();
+		// The engine takes column numbers: a line has none of these, and the chart asks for its value.
+		expect(block(event, 201).every(value => value !== value)).toBe(true);
 	});
 
 	it('reports a plugin that fails to load', async () => {

@@ -18,8 +18,12 @@ import type { SeriesRenderer } from './primitives.js';
 import { type AnySeriesOptions, Series, type SeriesApi, type SeriesHost, defaultSeriesOptions } from './series.js';
 import type { IndicatorInputState, IndicatorPlan, IndicatorState, SeriesReference } from './state.js';
 
-/** A column of a series an indicator input can read. On a line or histogram, every price name reads its value. */
-export type SourceColumn = 'time' | 'open' | 'high' | 'low' | 'close' | 'volume' | 'value';
+/**
+ * A column of a series an indicator input can read. `hl2`, `hlc3` and `ohlc4` are the means of a
+ * bar's high and low, of its high, low and close, and of all four prices. On a line or histogram,
+ * every price name reads its value.
+ */
+export type SourceColumn = 'time' | 'open' | 'high' | 'low' | 'close' | 'volume' | 'value' | 'hl2' | 'hlc3' | 'ohlc4';
 
 /**
  * Where one input of an indicator reads from: a column of the indicator's source, a column of
@@ -352,7 +356,7 @@ export function columnOf(kind: 'ohlcv' | 'line', column: SourceColumn): number {
 		return 0;
 	}
 	if (kind === 'line') {
-		// One value column; a line has no volume.
+		// One value column, which is the mean of the prices too; a line has no volume.
 		return column === 'volume' ? 5 : 1;
 	}
 	return SOURCE_COLUMNS[column]!;

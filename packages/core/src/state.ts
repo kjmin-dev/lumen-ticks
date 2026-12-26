@@ -187,7 +187,18 @@ function fail(path: string, reason: string): never {
 	throw new Error(`lumen-ticks: invalid chart state: ${path} ${reason}`);
 }
 
-const SOURCE_COLUMN_NAMES: readonly string[] = ['time', 'open', 'high', 'low', 'close', 'volume', 'value'];
+const SOURCE_COLUMN_NAMES: readonly string[] = [
+	'time',
+	'open',
+	'high',
+	'low',
+	'close',
+	'volume',
+	'value',
+	'hl2',
+	'hlc3',
+	'ohlc4',
+];
 
 /** A session schedule, or the keys of one, checked for shape; its times are checked when it is compiled. */
 function conformSchedule(value: unknown, where: Where, strict: boolean): Partial<SessionSchedule> | undefined {

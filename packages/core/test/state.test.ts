@@ -105,6 +105,7 @@ function configure(t: TestChart): void {
 	const average = main.addIndicator('sma', {
 		id: 'average',
 		params: { period: 10 },
+		inputs: ['hlc3'],
 		outputs: { value: { color: '#123456' } },
 	});
 	const compare = chart.addSeries('line', { id: 'cmp', priceScaleId: 'cmp', lineStyle: 'dashed' });
@@ -179,7 +180,7 @@ describe('chart state', () => {
 		expect(state.indicators![0]).toMatchObject({
 			source: { series: 'main' },
 			params: { period: 10 },
-			inputs: ['close'],
+			inputs: ['hlc3'],
 		});
 		expect(state.indicators![0]!.outputs['value']).toMatchObject({ color: '#123456', priceScaleId: 'default' });
 		expect(state.indicators![1]).toMatchObject({ priceScaleId: 'rsi', inputs: [{ series: 'cmp', column: 'value' }] });
@@ -649,7 +650,7 @@ describe('chart state', () => {
 			[
 				'has an indicator input that names no column',
 				state => ({ ...state, indicators: [{ ...state.indicators![0]!, inputs: ['median'] }] }),
-				/indicators\[0\]\.inputs\[0\] must be one of time, open/,
+				/indicators\[0\]\.inputs\[0\] must be one of time, open.* ohlc4$/,
 			],
 			[
 				'has a drawing of a later version',
