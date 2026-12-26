@@ -21,7 +21,14 @@ typed arrays only, so a WASM build can replace a kernel without other changes.
   once taken out again, for the rest of the chunk or, in a cumulative average, for good.
 - Built-ins: SMA, EMA, WMA, RSI, MACD (macd, signal, histogram), Bollinger bands (upper, middle,
   lower), ATR, Stochastic (k, d), VWAP (anchored to UTC days by default) and rolling highest and
-  lowest. EMA-like averages are seeded with the simple average of their first `period` values.
+  lowest. Later OBV, CCI, ADX (adx, plusDi, minusDi), Supertrend (up, down), Parabolic SAR, Keltner
+  channels (upper, middle, lower), MFI, Williams %R and ROC: the [guide](../guide/indicators.md)
+  gives the definition of each. EMA-like averages are seeded with the simple average of their first
+  `period` values.
+- An input can name a mean of a bar's prices (`hl2`, `hlc3`, `ohlc4`). It is worked out as the slice
+  is read, not stored.
+- A module may take the name of a built-in, so that a new built-in breaks no application that has an
+  indicator of that name.
 - Only `+ - * /` and `Math.sqrt` are used, and since stage 5 `Math.max` and `Math.min` for the
   rolling extremes (exact, and defined for every operand; see "Extremes and the sign of zero"
   below). Each kernel is tested against a brute-force reference, with gaps, warm-up, chains and
@@ -119,8 +126,9 @@ indicator in full; a prepend recomputes it as far as the new history changes it.
   old first bar on, compares its state and carry with the live computation's checkpoint there. Once
   they are equal it stops and splices the rows before the boundary the same way. Exponential and
   Wilder averages forget their start within a few thousand rows and a daily VWAP at the next day,
-  so a prepend costs about the new rows plus a chunk, not the whole history; a running sum from the
-  first bar never converges and is recomputed in full. Kernels therefore keep in their state only
+  so a prepend costs about the new rows plus a chunk, not the whole history. Supertrend and Parabolic
+  SAR do once their trend has turned. A running sum from the first bar (OBV, VWAP without an anchor)
+  never converges and is recomputed in full. Kernels therefore keep in their state only
   what later rows depend on (the built-ins clear their seeding sums once seeded).
 - Prepending to another series than the main one changes the main rows up to the one its old first
   bar belongs to, and its readers follow that as they follow a prepend to the main series.

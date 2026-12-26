@@ -76,12 +76,6 @@ change, or for the dates in view.
 one that closes below. It counts from the first bar loaded, which is 0, so prepending history moves
 the whole line; its shape is what counts.
 
-**What a correction costs.** Correcting an older bar recomputes an indicator from there on until its
-values no longer depend on it, which takes a few milliseconds at most for those with a window and for
-exponential averages. `obv`, like `vwap` with `anchor: 0`, never forgets a bar: correcting one far back,
-removing the oldest or prepending history recomputes it over the whole history, in the background.
-That is about 10 ms for a million bars. Ticks cost the same as with any other.
-
 **CCI** is the distance of the typical price from its simple average, divided by 0.015 times the mean
 absolute deviation of the window. It has no value where the window is flat.
 
@@ -107,6 +101,21 @@ a whole window is like that.
 **Williams %R** (`wpr`) runs from -100 at the lowest low of the window to 0 at its highest high.
 
 **Rate of change** is the difference to the value `period` bars back in percent of that value.
+
+### What a correction costs
+
+A tick costs about the same with every indicator. Correcting an older bar recomputes an indicator
+from there on until its values no longer depend on that bar:
+
+- With a window, that is at most the window later, and exponential and Wilder averages (`ema`,
+  `rsi`, `macd`, `atr`, `adx`, `keltner`) forget a bar within a few thousand. This takes well under a
+  millisecond for usual periods.
+- `supertrend` and `sar` forget it once the trend has turned and their averages have, which is as soon
+  on most data. With a `multiplier` so large that the trend hardly turns, it can take the whole
+  history.
+- `obv`, and `vwap` with `anchor: 0`, never forget a bar. Correcting one far back, removing the oldest
+  or prepending history recomputes them over the whole history, in the background: 10 to 20 ms for a
+  million bars.
 
 ## Histograms of your own data
 
