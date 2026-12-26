@@ -246,6 +246,16 @@ export class ChartLayout {
 		this.dirty = true;
 	}
 
+	/** Width of an axis label in CSS pixels, in the font of the last frame. */
+	public textWidth(text: string): number {
+		const ctx = this.overlay.ctx;
+		if (ctx === null || this.font === '') {
+			return text.length * this.digitWidth;
+		}
+		ctx.font = this.font;
+		return ctx.measureText(text).width / this.pixelRatio;
+	}
+
 	/**
 	 * Places the series layer and the axes with the device pixel ratio of the window. The chart places
 	 * the drawings layer next, then `placeOverlay` ends the pass.

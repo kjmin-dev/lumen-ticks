@@ -13,7 +13,13 @@ import { INVALIDATE_LIGHT, type Invalidation } from './model/invalidation.js';
 import type { PriceScale } from './model/price-scale.js';
 import type { PanePrimitive, SeriesRenderer } from './primitives.js';
 import {
+	type AreaOptions,
+	type BarOptions,
+	type BaselineOptions,
 	type CandlestickOptions,
+	DEFAULT_AREA_OPTIONS,
+	DEFAULT_BAR_OPTIONS,
+	DEFAULT_BASELINE_OPTIONS,
 	DEFAULT_CANDLESTICK_OPTIONS,
 	DEFAULT_HISTOGRAM_OPTIONS,
 	DEFAULT_LINE_OPTIONS,
@@ -96,14 +102,23 @@ export interface TimeRange {
 /** What each series type takes: its options, one update, and a whole history. */
 export interface SeriesTypes {
 	candlestick: { options: CandlestickOptions; bar: OhlcBar; data: readonly OhlcBar[] | OhlcColumns };
+	bar: { options: BarOptions; bar: OhlcBar; data: readonly OhlcBar[] | OhlcColumns };
 	line: { options: LineOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
+	area: { options: AreaOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
+	baseline: { options: BaselineOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
 	histogram: { options: HistogramOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
 }
 
 export type SeriesType = keyof SeriesTypes;
 
 /** Options of any series type. */
-export type AnySeriesOptions = CandlestickOptions | LineOptions | HistogramOptions;
+export type AnySeriesOptions =
+	| CandlestickOptions
+	| BarOptions
+	| LineOptions
+	| AreaOptions
+	| BaselineOptions
+	| HistogramOptions;
 
 export interface SeriesApi<T extends SeriesType = SeriesType> {
 	/** Name of the series in saved state: the `id` it was added with, or the one it was given. */
@@ -180,12 +195,25 @@ function sameNumber(a: number, b: number): boolean {
 	return a === b || (a !== a && b !== b);
 }
 
+const DEFAULT_OPTIONS: { readonly [T in SeriesType]: SeriesTypes[T]['options'] } = {
+	candlestick: DEFAULT_CANDLESTICK_OPTIONS,
+	bar: DEFAULT_BAR_OPTIONS,
+	line: DEFAULT_LINE_OPTIONS,
+	area: DEFAULT_AREA_OPTIONS,
+	baseline: DEFAULT_BASELINE_OPTIONS,
+	histogram: DEFAULT_HISTOGRAM_OPTIONS,
+};
+
+/** Every series type, by name. */
+export const SERIES_TYPES = Object.keys(DEFAULT_OPTIONS) as readonly SeriesType[];
+
 export function defaultSeriesOptions(type: SeriesType): AnySeriesOptions {
-	return type === 'candlestick'
-		? DEFAULT_CANDLESTICK_OPTIONS
-		: type === 'histogram'
-			? DEFAULT_HISTOGRAM_OPTIONS
-			: DEFAULT_LINE_OPTIONS;
+	return DEFAULT_OPTIONS[type];
+}
+
+/** What the data engine stores for a type: whole bars, or one value per time. */
+export function seriesKind(type: SeriesType): SeriesKind {
+	return type === 'candlestick' || type === 'bar' ? 'ohlcv' : 'line';
 }
 
 const EMPTY: Float64Array = new Float64Array(0);
@@ -193,6 +221,8 @@ const EMPTY: Float64Array = new Float64Array(0);
 export class Series implements SeriesApi {
 	public readonly type: SeriesType;
 	public readonly kind: SeriesKind;
+	/** Drawn as a line, alone or with an area, rather than as bars on whole pixels. */
+	public readonly stroked: boolean;
 	/** Name in saved state; empty for an indicator output, which its indicator names. */
 	public readonly id: string;
 	/** Id of the series in the data engine. */
@@ -266,7 +296,8 @@ export class Series implements SeriesApi {
 		this.engineId = id;
 		this.id = name;
 		this.type = type;
-		this.kind = type === 'candlestick' ? 'ohlcv' : 'line';
+		this.kind = seriesKind(type);
+		this.stroked = type === 'line' || type === 'area' || type === 'baseline';
 		this.derived = derived;
 		this.seriesOptions = { ...defaultSeriesOptions(type), ...definedOnly(options) } as AnySeriesOptions;
 	}
@@ -415,7 +446,7 @@ export class Series implements SeriesApi {
 			this._labelScale = scale;
 			this._labelFormat = scale.formatVersion;
 			this._labelOptions = options;
-			this._labelText = scale.format(value, this.base, options.minMove, options.precision);
+			this._labelText = scale.format(value, this.base, options.minMove, options.precision, options.priceFormat);
 		}
 		return this._labelText;
 	}

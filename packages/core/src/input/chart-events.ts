@@ -33,7 +33,7 @@ function addValue(values: Map<string, SeriesValue>, key: string, series: Series,
 	}
 	values.set(
 		key,
-		series.type === 'candlestick'
+		series.kind === 'ohlcv'
 			? { open: series.open[row]!, high: series.high[row]!, low: series.low[row]!, close }
 			: { value: close },
 	);

@@ -189,7 +189,7 @@ export class FrameModel {
 			}
 			series.setProjection(axis.scale, ratio);
 			if (series.view.count > 0) {
-				series.view.project(series.deviceOffset, series.deviceScale, series.type !== 'line', series.deviceLog);
+				series.view.project(series.deviceOffset, series.deviceScale, !series.stroked, series.deviceLog);
 			}
 		}
 

@@ -372,6 +372,7 @@ export class PriceAxes {
 	public sync(options: ChartOptions): void {
 		const main = this._byId.get(DEFAULT_PRICE_SCALE_ID)!;
 		main.setSettings(options.priceScale);
+		const { locale, priceFormatter } = options.localization;
 		const ordered = [main];
 		for (const id of Object.keys(options.priceScales)) {
 			const axis = this.get(id);
@@ -387,6 +388,7 @@ export class PriceAxes {
 		}
 		this.list = ordered;
 		for (const axis of ordered) {
+			axis.scale.setLocalization(locale, priceFormatter);
 			this._syncAxisLayer(axis);
 		}
 	}
@@ -404,6 +406,8 @@ export class PriceAxes {
 				this,
 			);
 			axis.scale.setHeight(this._layout.mainPaneHeight);
+			const { locale, priceFormatter } = this._settings.options.localization;
+			axis.scale.setLocalization(locale, priceFormatter);
 			this._byId.set(id, axis);
 			this.list.push(axis);
 			this._syncAxisLayer(axis);
@@ -432,7 +436,8 @@ export class PriceAxes {
 			const priceScale = axis.scale;
 			const first = axis.first;
 			if (first !== null) {
-				priceScale.setFormat(first.seriesOptions.minMove, first.seriesOptions.precision);
+				const { minMove, precision, priceFormat } = first.seriesOptions;
+				priceScale.setFormat(minMove, precision, priceFormat);
 			}
 			if (axis !== grid && !axis.settings.visible && !axis.separatePane) {
 				continue;
@@ -591,6 +596,18 @@ export class PriceAxes {
 			if (axis.count === 0 || !priceScale.hasRange || empty) {
 				continue;
 			}
+			if (!priceScale.plainLabels) {
+				// Separators, units and the application's own text have widths of their own.
+				let width = Math.max(
+					this._layout.textWidth(priceScale.formatValue(priceScale.max)),
+					this._layout.textWidth(priceScale.formatValue(priceScale.min)),
+				);
+				for (let i = 0; i < priceScale.tickCount; i++) {
+					width = Math.max(width, this._layout.textWidth(priceScale.tickLabels[i]!));
+				}
+				changed = this._fitWidth(axis, width) || changed;
+				continue;
+			}
 			let characters = Math.max(
 				priceScale.formatValue(priceScale.max).length,
 				priceScale.formatValue(priceScale.min).length,
@@ -601,17 +618,19 @@ export class PriceAxes {
 					characters = length;
 				}
 			}
-			const needed = Math.max(
-				MIN_AXIS_WIDTH,
-				Math.ceil((characters * this._layout.digitWidth + 2 * AXIS_PADDING) / 4) * 4,
-			);
-			if (needed <= axis.axisWidth && needed + AXIS_SHRINK_SLACK >= axis.axisWidth) {
-				continue;
-			}
-			axis.axisWidth = needed;
-			changed = true;
+			changed = this._fitWidth(axis, characters * this._layout.digitWidth) || changed;
 		}
 		return changed;
+	}
+
+	/** Gives an axis room for labels `width` CSS pixels wide. Returns whether that changed it. */
+	private _fitWidth(axis: PriceAxis, width: number): boolean {
+		const needed = Math.max(MIN_AXIS_WIDTH, Math.ceil((width + 2 * AXIS_PADDING) / 4) * 4);
+		if (needed <= axis.axisWidth && needed + AXIS_SHRINK_SLACK >= axis.axisWidth) {
+			return false;
+		}
+		axis.axisWidth = needed;
+		return true;
 	}
 
 	/** The visible axis drawn on `target` (the element under the pointer), or null. */

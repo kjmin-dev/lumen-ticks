@@ -4,14 +4,30 @@ import { HeatmapSeries } from '../marks/series.js';
 import type { PanePrimitives } from '../drawings/pane-primitives.js';
 import type { FrameModel } from '../model/frame-model.js';
 import type { TimeDisplay } from '../model/time-display.js';
-import type { CandlestickOptions, ChartOptions, HistogramOptions, LineOptions } from '../options.js';
+import type {
+	AreaOptions,
+	BarOptions,
+	BaselineOptions,
+	CandlestickOptions,
+	ChartOptions,
+	HistogramOptions,
+	LineOptions,
+} from '../options.js';
 import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes.js';
 import type { Series } from '../series.js';
 import type { ChartSettings } from '../settings.js';
 import { type Geometry, candleWidths } from '../views/series-view.js';
 import { dashPattern, drawGrid, deviceThickness } from './chrome.js';
 import type { ChartLayout } from './layout.js';
-import { drawCandles, drawHistogram, drawLine } from './series.js';
+import {
+	directionSeries,
+	drawBars,
+	drawCandles,
+	drawDirectedHistogram,
+	drawHistogram,
+	drawLine,
+	fillArea,
+} from './series.js';
 import { drawExtendedHours, drawSessionBreaks } from './sessions.js';
 
 /**
@@ -342,7 +358,10 @@ export class PaneRenderer {
 			}
 		}
 		const inverted = series.deviceScale < 0;
-		if (series.kind === 'ohlcv') {
+		if (series.type === 'bar') {
+			const bar = series.seriesOptions as BarOptions;
+			drawBars(ctx, view, widths.body, widths.wick, bar.upColor, bar.downColor, bar.openVisible, from, to);
+		} else if (series.kind === 'ohlcv') {
 			drawCandles(
 				ctx,
 				view,
@@ -361,21 +380,55 @@ export class PaneRenderer {
 				// A base a logarithmic scale cannot show: the bars grow from the edge of the pane.
 				base = inverted ? 0 : this._layout.pane.height;
 			}
-			drawHistogram(
-				ctx,
-				view,
-				base,
-				widths.body,
-				histogram.color,
-				histogram.negativeColor || histogram.color,
-				inverted,
-				from,
-				to,
-			);
+			const negativeColor = histogram.negativeColor || histogram.color;
+			// Both have the same items, as both are drawn from the same rows; a series without items (it is
+			// hidden, or has no bars yet) tells no directions.
+			const direction = directionSeries(series, this._series);
+			if (direction !== null && direction.view.count === view.count) {
+				const { up } = direction.view;
+				drawDirectedHistogram(ctx, view, up, base, widths.body, histogram.color, negativeColor, from, to);
+				return;
+			}
+			drawHistogram(ctx, view, base, widths.body, histogram.color, negativeColor, inverted, from, to);
 		} else {
-			const line = series.seriesOptions as LineOptions;
+			const line = series.seriesOptions as LineOptions | AreaOptions | BaselineOptions;
 			const width = Math.max(1, line.lineWidth * ratio);
-			drawLine(ctx, view, line.color, width, dashPattern(line.lineStyle, width), line.lineType === 'step', from, to);
+			const step = line.lineType === 'step';
+			const dash = dashPattern(line.lineStyle, width);
+			const scale = series.axis!.scale;
+			const top = Math.round(scale.top * ratio);
+			const bottom = Math.round((scale.top + scale.height) * ratio);
+			if ('baseValue' in line) {
+				// The part above the base and the part below it, each through a clip that ends at its row.
+				const row = Math.round(series.deviceY(line.baseValue));
+				// A base a logarithmic scale cannot show lies below every price.
+				const base = Math.min(bottom, Math.max(top, row === row ? row : inverted ? top : bottom));
+				for (const upper of UPPER_AND_LOWER) {
+					const above = upper !== inverted;
+					const from0 = upper ? top : base;
+					const to0 = upper ? base : bottom;
+					if (to0 <= from0) {
+						continue;
+					}
+					ctx.save();
+					ctx.beginPath();
+					ctx.rect(0, from0, this._layout.pane.width, to0 - from0);
+					ctx.clip();
+					const fill = above ? line.topFillColor : line.bottomFillColor;
+					fillArea(ctx, view, upper ? view.yHigh : view.yLow, base, fill, step);
+					drawLine(ctx, view, above ? line.topLineColor : line.bottomLineColor, width, dash, step, from, to);
+					ctx.restore();
+				}
+				return;
+			}
+			if ('topColor' in line) {
+				// Over the pane rather than the values, so a new value does not change the colors of the others.
+				const gradient = ctx.createLinearGradient(0, top, 0, bottom);
+				gradient.addColorStop(0, inverted ? line.bottomColor : line.topColor);
+				gradient.addColorStop(1, inverted ? line.topColor : line.bottomColor);
+				fillArea(ctx, view, inverted ? view.yLow : view.yHigh, inverted ? top : bottom, gradient, step);
+			}
+			drawLine(ctx, view, line.color, width, dash, step, from, to);
 		}
 	}
 
@@ -433,9 +486,11 @@ const PANE_FULL = 0;
 const PANE_PARTIAL = 1;
 const PANE_KEPT = 2;
 
+const UPPER_AND_LOWER = [true, false] as const;
+
 /** A line series drawn with dashes or dots. */
 function isDashed(series: Series): boolean {
-	return series.type === 'line' && (series.seriesOptions as LineOptions).lineStyle !== 'solid';
+	return series.stroked && (series.seriesOptions as LineOptions).lineStyle !== 'solid';
 }
 
 /**
@@ -445,7 +500,7 @@ function isDashed(series: Series): boolean {
  * spreads an edge by less than a pixel.
  */
 function seriesReach(series: Series, pixelRatio: number, body: number): number {
-	if (series.type !== 'line') {
+	if (!series.stroked) {
 		return body + 1;
 	}
 	return Math.max(1, (series.seriesOptions as LineOptions).lineWidth * pixelRatio) / 2 + 2;

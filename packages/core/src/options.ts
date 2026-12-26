@@ -1,6 +1,7 @@
 import type { WorkerOption, WorkerPool } from '@lumen-ticks/engine';
 import { type ChartKeyBindings, ChartKeymap, defaultChartKeymap } from './input/chart-key-bindings.js';
 import type { MarkRenderer } from './marks/backend.js';
+import type { PriceFormat, PriceFormatter } from './model/price-format.js';
 import type { SessionSchedule } from './model/sessions.js';
 import type { TickMarkFormatter, TimeFormatter } from './model/time-format.js';
 
@@ -168,6 +169,11 @@ export interface LocalizationOptions {
 	tickMarkFormatter: TickMarkFormatter | null;
 	/** Formats the crosshair's time label; null (default) uses the built-in format. */
 	timeFormatter: TimeFormatter | null;
+	/**
+	 * Formats prices wherever the chart writes one (see `PriceFormatter`); null (default) uses the
+	 * `priceFormat`, `minMove` and `precision` of the series.
+	 */
+	priceFormatter: PriceFormatter | null;
 }
 
 export interface SessionBreakOptions {
@@ -422,7 +428,7 @@ export const BASE_OPTIONS: ChartOptions = {
 	priceScales: {},
 	timeScale: { visible: true, borderVisible: true, borderColor: '', barSpacing: 6, rightOffset: 0 },
 	watermark: { visible: false, text: '', color: '', fontSize: 48, horzAlign: 'center', vertAlign: 'center' },
-	localization: { timeZone: 'UTC', locale: '', tickMarkFormatter: null, timeFormatter: null },
+	localization: { timeZone: 'UTC', locale: '', tickMarkFormatter: null, timeFormatter: null, priceFormatter: null },
 	sessions: {
 		schedule: { timeZone: '', days: [1, 2, 3, 4, 5], hours: [], holidays: [] },
 		breaks: { visible: false, color: '', width: 1, style: 'dashed' },
@@ -514,6 +520,11 @@ export interface SeriesOptionsCommon {
 	minMove: number;
 	/** Decimals of the series' price labels, overriding those of `minMove`; -1 (the default) sets none. */
 	precision: number;
+	/**
+	 * How its prices are written: `plain`, `grouped` with thousands separators, or `compact` in
+	 * thousands and millions (see `PriceFormat`). The axis takes the format of its first series.
+	 */
+	priceFormat: PriceFormat;
 	/** Show the latest value as a label on the price axis. */
 	lastValueVisible: boolean;
 	/** Show a horizontal line across the pane at the latest value. */
@@ -537,8 +548,16 @@ export interface CandlestickOptions extends SeriesOptionsCommon {
 	borderDownColor: string;
 }
 
-export interface LineOptions extends SeriesOptionsCommon {
-	color: string;
+/** Bars with a tick to the left at the open and one to the right at the close. */
+export interface BarOptions extends SeriesOptionsCommon {
+	upColor: string;
+	downColor: string;
+	/** Show the tick at the open. */
+	openVisible: boolean;
+}
+
+/** What series drawn as a line share. */
+interface LineShapeOptions extends SeriesOptionsCommon {
 	/** Line width in CSS pixels. */
 	lineWidth: number;
 	lineStyle: LineStyle;
@@ -550,6 +569,29 @@ export interface LineOptions extends SeriesOptionsCommon {
 	crosshairMarkerRadius: number;
 }
 
+export interface LineOptions extends LineShapeOptions {
+	color: string;
+}
+
+/** A line with the area below it filled, down to the edge of the pane. */
+export interface AreaOptions extends LineShapeOptions {
+	/** Color of the line. */
+	color: string;
+	/** Color of the fill at the top of the pane, fading into `bottomColor` at its bottom. */
+	topColor: string;
+	bottomColor: string;
+}
+
+/** A line around a price: above it in one color, below it in another, with the area between filled. */
+export interface BaselineOptions extends LineShapeOptions {
+	/** The price the areas are measured from. It is not kept in view by itself. */
+	baseValue: number;
+	topLineColor: string;
+	topFillColor: string;
+	bottomLineColor: string;
+	bottomFillColor: string;
+}
+
 /** A bar per point from `base` to the value, for volume or an oscillator's histogram. */
 export interface HistogramOptions extends SeriesOptionsCommon {
 	/** Color of bars at or above the base. */
@@ -558,6 +600,12 @@ export interface HistogramOptions extends SeriesOptionsCommon {
 	negativeColor: string;
 	/** Value the bars start from. Autoscale always includes it. */
 	base: number;
+	/**
+	 * Id of a candlestick or bar series that colors the bars, as for a volume: `color` where it closed
+	 * at or above its open, `negativeColor` where it closed below. Empty (default): by the side of
+	 * the base. A hidden series, or one the chart does not have, colors nothing.
+	 */
+	directionOf: string;
 }
 
 const COMMON_SERIES_OPTIONS: SeriesOptionsCommon = {
@@ -565,6 +613,7 @@ const COMMON_SERIES_OPTIONS: SeriesOptionsCommon = {
 	priceScaleId: DEFAULT_PRICE_SCALE_ID,
 	minMove: 0,
 	precision: -1,
+	priceFormat: 'plain',
 	lastValueVisible: true,
 	priceLineVisible: true,
 	priceLineColor: '',
@@ -584,14 +633,38 @@ export const DEFAULT_CANDLESTICK_OPTIONS: CandlestickOptions = {
 	borderDownColor: '#ef5350',
 };
 
-export const DEFAULT_LINE_OPTIONS: LineOptions = {
+export const DEFAULT_BAR_OPTIONS: BarOptions = {
 	...COMMON_SERIES_OPTIONS,
-	color: '#2962ff',
+	upColor: '#26a69a',
+	downColor: '#ef5350',
+	openVisible: true,
+};
+
+const LINE_SHAPE_OPTIONS: LineShapeOptions = {
+	...COMMON_SERIES_OPTIONS,
 	lineWidth: 2,
 	lineStyle: 'solid',
 	lineType: 'simple',
 	crosshairMarkerVisible: true,
 	crosshairMarkerRadius: 4,
+};
+
+export const DEFAULT_LINE_OPTIONS: LineOptions = { ...LINE_SHAPE_OPTIONS, color: '#2962ff' };
+
+export const DEFAULT_AREA_OPTIONS: AreaOptions = {
+	...LINE_SHAPE_OPTIONS,
+	color: '#2962ff',
+	topColor: 'rgba(41, 98, 255, 0.4)',
+	bottomColor: 'rgba(41, 98, 255, 0)',
+};
+
+export const DEFAULT_BASELINE_OPTIONS: BaselineOptions = {
+	...LINE_SHAPE_OPTIONS,
+	baseValue: 0,
+	topLineColor: '#26a69a',
+	topFillColor: 'rgba(38, 166, 154, 0.2)',
+	bottomLineColor: '#ef5350',
+	bottomFillColor: 'rgba(239, 83, 80, 0.2)',
 };
 
 export const DEFAULT_HISTOGRAM_OPTIONS: HistogramOptions = {
@@ -600,6 +673,7 @@ export const DEFAULT_HISTOGRAM_OPTIONS: HistogramOptions = {
 	color: '#26a69a',
 	negativeColor: '',
 	base: 0,
+	directionOf: '',
 };
 
 type Plain = Record<string, unknown>;

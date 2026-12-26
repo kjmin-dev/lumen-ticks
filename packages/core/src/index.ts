@@ -24,7 +24,11 @@ export type {
 	IndicatorOutputOptions,
 	SourceColumn,
 } from './indicators.js';
+export type { PriceFormat, PriceFormatInfo, PriceFormatter } from './model/price-format.js';
 export {
+	type AreaOptions,
+	type BarOptions,
+	type BaselineOptions,
 	type CandlestickOptions,
 	type ChartOptions,
 	type ChartAccessibilityOptions,

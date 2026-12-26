@@ -22,7 +22,7 @@ import {
 import type { PriceRange } from './price-axes.js';
 import { type Plain, type Where, conform, isPlain } from './shared/conform.js';
 import type { MarkSeriesState } from './marks/state.js';
-import { type AnySeriesOptions, type SeriesType, defaultSeriesOptions } from './series.js';
+import { type AnySeriesOptions, SERIES_TYPES, type SeriesType, defaultSeriesOptions } from './series.js';
 
 /**
  * Version of `ChartState`. `ChartApi.restoreState` refuses a state of another version; the drawings
@@ -188,7 +188,6 @@ function fail(path: string, reason: string): never {
 }
 
 const SOURCE_COLUMN_NAMES: readonly string[] = ['time', 'open', 'high', 'low', 'close', 'volume', 'value'];
-const SERIES_TYPES: readonly string[] = ['candlestick', 'line', 'histogram'];
 
 /** A session schedule, or the keys of one, checked for shape; its times are checked when it is compiled. */
 function conformSchedule(value: unknown, where: Where, strict: boolean): Partial<SessionSchedule> | undefined {
@@ -340,7 +339,7 @@ function planSeries(value: unknown): SeriesPlan[] {
 			fail(path, 'must be an object');
 		}
 		const type = entry.type;
-		if (typeof type !== 'string' || !SERIES_TYPES.includes(type)) {
+		if (typeof type !== 'string' || !(SERIES_TYPES as readonly string[]).includes(type)) {
 			fail(`${path}.type`, `must be one of ${SERIES_TYPES.join(', ')}`);
 		}
 		if (entry.pane !== undefined && entry.pane !== 0) {

@@ -103,8 +103,8 @@ interface Setup {
 	build(chart: ChartApi, data: Bars): { step: Step; after?: () => void };
 }
 
-/** A candle series fed by a last bar that moves, closes and is followed by a new one. */
-function liveCandles(series: SeriesApi<'candlestick'>, data: Bars): Step {
+/** A series of candles or bars fed by a last bar that moves, closes and is followed by a new one. */
+function liveCandles(series: SeriesApi<'candlestick' | 'bar'>, data: Bars): Step {
 	let time = data.time[COUNT - 1]!;
 	let open = data.open[COUNT - 1]!;
 	let high = data.high[COUNT - 1]!;
@@ -233,6 +233,62 @@ const SETUPS: readonly Setup[] = [
 					for (const [index, { line, value }] of series.entries()) {
 						const last = value[COUNT - 4]! * (1 + (next() - 0.5) * (i % 7 === 6 ? 0.3 : 0.002));
 						line.update({ time, value: index === 2 && i % 3 === 0 ? NaN : last });
+						if (i % 3 === 1) {
+							const row = COUNT - 30 - index * 11 - (i % 4) * 500;
+							line.update({ time: data.time[row]!, value: value[row]! * (1 + (next() - 0.5) * 0.004) });
+						}
+					}
+				},
+			};
+		},
+	},
+	{
+		// The series that fill: bars, areas (one stepped, one on an inverted scale), a baseline the values
+		// cross, and a volume that takes its colors from the direction of the bars.
+		name: 'areas',
+		options: { priceScales: { inverted: { invertScale: true }, volume: { scaleMargins: { top: 0.8, bottom: 0 } } } },
+		build(chart, data) {
+			const bars = chart.addSeries('bar', { id: 'bars' });
+			bars.setData(data);
+			const volume = chart.addSeries('histogram', {
+				priceScaleId: 'volume',
+				color: 'rgba(38, 166, 154, 0.5)',
+				negativeColor: 'rgba(239, 83, 80, 0.5)',
+				directionOf: 'bars',
+			});
+			volume.setData({ time: data.time, value: data.volume });
+			const base = data.close[COUNT - 1]!;
+			const lines = [
+				chart.addSeries('area', { lineWidth: 1 }),
+				chart.addSeries('area', {
+					lineType: 'step',
+					color: '#8c564b',
+					topColor: '#8c564b80',
+					bottomColor: '#8c564b10',
+				}),
+				chart.addSeries('area', { priceScaleId: 'inverted', lineStyle: 'dashed' }),
+				chart.addSeries('baseline', { baseValue: base, lineWidth: 3 }),
+				chart.addSeries('baseline', { baseValue: base * 1.01, lineStyle: 'dashed', lineType: 'step' }),
+			] as SeriesApi<'area' | 'baseline'>[];
+			const values = lines.map((line, index) => {
+				const value = data.close.map((close, i) =>
+					index === 0 && i % 89 === 0 ? NaN : close + Math.sin(i / (3 + index)) * 0.4,
+				);
+				line.setData({ time: data.time, value });
+				return value;
+			});
+			const candles = liveCandles(bars, data);
+			let time = data.time[COUNT - 1]!;
+			return {
+				step(i, next) {
+					candles(i, next);
+					if (i % 5 === 4) {
+						time += MINUTE;
+					}
+					volume.update({ time, value: 400 + next() * 200 });
+					for (const [index, line] of lines.entries()) {
+						const value = values[index]!;
+						line.update({ time, value: value[COUNT - 4]! * (1 + (next() - 0.5) * 0.004) });
 						if (i % 3 === 1) {
 							const row = COUNT - 30 - index * 11 - (i % 4) * 500;
 							line.update({ time: data.time[row]!, value: value[row]! * (1 + (next() - 0.5) * 0.004) });

@@ -37,13 +37,11 @@ import { TimeDisplay } from './model/time-display.js';
 import { TimeIndex } from './model/time-index.js';
 import { TimeScale } from './model/time-scale.js';
 import {
-	type CandlestickOptions,
 	checkMarkRenderer,
 	type ChartOptions,
 	DEFAULT_PRICE_SCALE_ID,
 	type DeepPartial,
 	type InteractionOptions,
-	type LineOptions,
 	type PriceScaleOptions,
 	mergeOptions,
 	optionsEqual,
@@ -56,7 +54,15 @@ import { AxisRenderer } from './render/axes.js';
 import { ChartLayout } from './render/layout.js';
 import { OverlayRenderer } from './render/overlay.js';
 import { PaneRenderer } from './render/pane.js';
-import { Series, type SeriesApi, type SeriesCreateOptions, type SeriesType, type TimeRange } from './series.js';
+import {
+	type AnySeriesOptions,
+	Series,
+	type SeriesApi,
+	type SeriesCreateOptions,
+	type SeriesType,
+	type TimeRange,
+	seriesKind,
+} from './series.js';
 import { type ChartState, type ChartStateSelection } from './state.js';
 import { ChartSettings } from './settings.js';
 import { StateIo } from './state-io.js';
@@ -459,16 +465,8 @@ class Chart implements ChartApi, InteractionHost, FrameClient, PriceAxesHost {
 		const { datafeed, id, ...style } = options as SeriesCreateOptions<SeriesType>;
 		const name = this._nameSeries(id);
 		const engine = this._data.ensureEngine();
-		const kind = type === 'candlestick' ? 'ohlcv' : 'line';
-		const engineId = engine?.addSeries(kind, datafeed !== undefined) ?? -1;
-		const series = new Series(
-			this,
-			engineId,
-			type,
-			style as Partial<CandlestickOptions> | Partial<LineOptions>,
-			false,
-			name,
-		);
+		const engineId = engine?.addSeries(seriesKind(type), datafeed !== undefined) ?? -1;
+		const series = new Series(this, engineId, type, style as Partial<AnySeriesOptions>, false, name);
 		series.datafeed = (datafeed as Series['datafeed'] | undefined) ?? null;
 		this._series.push(series);
 		this.invalidate(INVALIDATE_LIGHT);

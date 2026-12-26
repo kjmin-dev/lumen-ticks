@@ -5,7 +5,14 @@ import type { FrameModel } from '../model/frame-model.js';
 import { type MagnetSnap, snapToBar } from '../model/magnet.js';
 import type { TimeDisplay } from '../model/time-display.js';
 import type { TimeScale } from '../model/time-scale.js';
-import type { CandlestickOptions, HistogramOptions, LineOptions, LineStyle } from '../options.js';
+import type {
+	BarOptions,
+	BaselineOptions,
+	CandlestickOptions,
+	HistogramOptions,
+	LineOptions,
+	LineStyle,
+} from '../options.js';
 import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes.js';
 import type { Series } from '../series.js';
 import type { ChartSettings } from '../settings.js';
@@ -20,6 +27,7 @@ import {
 	deviceThickness,
 } from './chrome.js';
 import { spreadLabels } from './label-layout.js';
+import { directionSeries } from './series.js';
 import type { ChartLayout } from './layout.js';
 
 interface ValueTag {
@@ -819,7 +827,7 @@ export class OverlayRenderer {
 			if (!axis.scale.contains(y / ratio)) {
 				continue;
 			}
-			const color = seriesColor(ctx, series);
+			const color = seriesColor(ctx, series, this._series);
 			if (showLine) {
 				this._row(
 					list,
@@ -954,7 +962,13 @@ export class OverlayRenderer {
 				}
 				const text =
 					magnet !== null && magnet.axis === axis
-						? priceScale.format(snap.value, magnet.base, magnet.seriesOptions.minMove, magnet.seriesOptions.precision)
+						? priceScale.format(
+								snap.value,
+								magnet.base,
+								magnet.seriesOptions.minMove,
+								magnet.seriesOptions.precision,
+								magnet.seriesOptions.priceFormat,
+							)
 						: priceScale.formatValue(priceScale.yToValue(cssY));
 				this._tag(
 					list,
@@ -1030,7 +1044,7 @@ export class OverlayRenderer {
 		const ratio = this._layout.pixelRatio;
 		const background = this._settings.options.layout.background;
 		for (const series of this._series) {
-			if (series.type !== 'line' || row >= series.close.length) {
+			if (!series.stroked || row >= series.close.length) {
 				continue;
 			}
 			const line = series.seriesOptions as LineOptions;
@@ -1050,7 +1064,7 @@ export class OverlayRenderer {
 			item.c = scale.top;
 			item.d = scale.height;
 			item.e = radius;
-			item.color = line.color;
+			item.color = strokeColor(series, value);
 			item.text = background;
 			// The ring's radius, and a pixel of antialiasing.
 			const reach = radius + ratio;
@@ -1066,15 +1080,23 @@ export class OverlayRenderer {
  * Color of the latest value: the line color, or the body color of the last bar's direction. A
  * hollow body (a faint color with an outline) gives way to its outline color.
  */
-function seriesColor(ctx: CanvasRenderingContext2D, series: Series): string {
+function seriesColor(ctx: CanvasRenderingContext2D, series: Series, all: readonly Series[]): string {
 	if (series.type === 'histogram') {
 		const histogram = series.seriesOptions as HistogramOptions;
+		const direction = directionSeries(series, all);
+		if (direction !== null) {
+			return direction.lastUp || histogram.negativeColor === '' ? histogram.color : histogram.negativeColor;
+		}
 		return series.lastValue < histogram.base && histogram.negativeColor !== ''
 			? histogram.negativeColor
 			: histogram.color;
 	}
-	if (series.kind !== 'ohlcv') {
-		return (series.seriesOptions as LineOptions).color;
+	if (series.stroked) {
+		return strokeColor(series, series.lastValue);
+	}
+	if (series.type === 'bar') {
+		const bar = series.seriesOptions as BarOptions;
+		return series.lastUp ? bar.upColor : bar.downColor;
 	}
 	const candle = series.seriesOptions as CandlestickOptions;
 	const body = series.lastUp ? candle.upColor : candle.downColor;
@@ -1082,4 +1104,13 @@ function seriesColor(ctx: CanvasRenderingContext2D, series: Series): string {
 		return series.lastUp ? candle.borderUpColor : candle.borderDownColor;
 	}
 	return body;
+}
+
+/** Color of a line at a value: that of its side of the base for a baseline. */
+function strokeColor(series: Series, value: number): string {
+	if (series.type === 'baseline') {
+		const baseline = series.seriesOptions as BaselineOptions;
+		return value < baseline.baseValue ? baseline.bottomLineColor : baseline.topLineColor;
+	}
+	return (series.seriesOptions as LineOptions).color;
 }

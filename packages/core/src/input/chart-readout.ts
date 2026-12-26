@@ -5,8 +5,10 @@ import type { TimeDisplay } from '../model/time-display.js';
 import type { Series } from '../series.js';
 
 function price(series: Series, value: number) {
-	const { minMove, precision } = series.seriesOptions;
-	return Number.isFinite(value) ? series.axis!.scale.formatPrice(value, minMove, precision) : 'unavailable';
+	const { minMove, precision, priceFormat } = series.seriesOptions;
+	return Number.isFinite(value)
+		? series.axis!.scale.formatPrice(value, minMove, precision, priceFormat)
+		: 'unavailable';
 }
 
 /** Screen reader text comes from the same bound columns and LOD as the painted chart. */
@@ -119,7 +121,7 @@ export class ChartReadout {
 				parts.push(name + ', no value');
 				continue;
 			}
-			if (s.type === 'candlestick') {
+			if (s.kind === 'ohlcv') {
 				parts.push(
 					name +
 						', open ' +

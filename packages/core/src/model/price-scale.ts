@@ -1,4 +1,5 @@
 import type { PriceScaleMode } from '../options.js';
+import { type PriceFormat, type PriceFormatter, compact, fixed, grouped } from './price-format.js';
 
 /** Largest share of the pane height the two margins may take together. */
 const MAX_MARGINS = 0.95;
@@ -56,6 +57,12 @@ export class PriceScale {
 	public minMove = 0;
 	/** Decimals of the prices; -1 takes those of `minMove`. */
 	public precision = -1;
+	/** How prices are written, unless `formatter` writes them. */
+	public priceFormat: PriceFormat = 'plain';
+	private _formatter: PriceFormatter | null = null;
+	private _locale = '';
+	/** Distance between the ticks, which compact labels of ticks have to tell apart; 0 before any. */
+	private _tickStep = 0;
 	/** Increases whenever labels of the same price could read differently. */
 	public formatVersion = 0;
 
@@ -121,17 +128,38 @@ export class PriceScale {
 	}
 
 	/** Tick size and decimals of the prices (see `SeriesOptionsCommon.minMove`). */
-	public setFormat(minMove: number, precision: number): void {
+	public setFormat(minMove: number, precision: number, format: PriceFormat = 'plain'): void {
 		const move = minMove > 0 && minMove < Infinity ? minMove : 0;
 		const digits = precision >= 0 ? Math.min(MAX_DECIMALS * 2, Math.floor(precision)) : -1;
-		if (move === this.minMove && digits === this.precision) {
+		if (move === this.minMove && digits === this.precision && format === this.priceFormat) {
 			return;
 		}
+		this.priceFormat = format;
 		this.minMove = move;
 		this.precision = digits;
 		this._formatChanged();
 		// Ticks fall on multiples of the tick size, so they have to be placed again.
 		this._ticksVersion = -1;
+	}
+
+	/** The locale of the labels (empty for none), and the application's own formatter. */
+	public setLocalization(locale: string, formatter: PriceFormatter | null): void {
+		if (locale === this._locale && formatter === this._formatter) {
+			return;
+		}
+		this._locale = locale;
+		this._formatter = formatter;
+		this._formatChanged();
+		this._ticksVersion = -1;
+	}
+
+	/** Whether labels are plain digits, which are all as wide as each other. */
+	public get plainLabels(): boolean {
+		return (
+			this.mode === 'percentage' ||
+			this.mode === 'indexed' ||
+			(this.priceFormat === 'plain' && this._formatter === null)
+		);
 	}
 
 	/** Sets the visible range in values. A degenerate range is widened so it still maps to pixels. */
@@ -259,7 +287,8 @@ export class PriceScale {
 	public formatValue(value: number): string {
 		switch (this.mode) {
 			case 'normal':
-				return this.formatPrice(value);
+				// Between two ticks: a tenth of their distance tells enough, in a compact label too.
+				return this.formatPrice(value, this.minMove, this.precision, this.priceFormat, this._tickStep / 10);
 			case 'logarithmic':
 				return this.formatPrice(10 ** value);
 			case 'percentage':
@@ -273,21 +302,43 @@ export class PriceScale {
 	 * A price as a label shows it: in normal and logarithmic modes the price, rounded to `minMove`
 	 * with the decimals of the format given (the scale's own by default); in the other modes its value.
 	 */
-	public format(price: number, base = this.base, minMove = this.minMove, precision = this.precision): string {
+	public format(
+		price: number,
+		base = this.base,
+		minMove = this.minMove,
+		precision = this.precision,
+		format = this.priceFormat,
+	): string {
 		if (this.mode === 'percentage' || this.mode === 'indexed') {
 			return this.formatValue(this.toValue(price, base));
 		}
-		return this.formatPrice(price, minMove, precision);
+		return this.formatPrice(price, minMove, precision, format);
 	}
 
 	/** A price rounded to the tick size, with the decimals of the format. */
-	public formatPrice(price: number, minMove = this.minMove, precision = this.precision): string {
+	public formatPrice(
+		price: number,
+		minMove = this.minMove,
+		precision = this.precision,
+		format = this.priceFormat,
+		step = 0,
+	): string {
 		let rounded = price;
 		if (minMove > 0) {
 			rounded = Math.round(price / minMove) * minMove;
 		}
 		const decimals = precision >= 0 ? precision : minMove > 0 ? decimalsOf(minMove) : this.decimals;
-		return fixed(rounded, decimals);
+		if (this._formatter !== null) {
+			return String(this._formatter(rounded, { scaleId: this.id, minMove, decimals, format }));
+		}
+		switch (format) {
+			case 'grouped':
+				return grouped(rounded, decimals, this._locale);
+			case 'compact':
+				return compact(rounded, step, this._locale);
+			default:
+				return fixed(rounded, decimals);
+		}
 	}
 
 	/** Forgets the ticks, for a scale with nothing to show. */
@@ -344,7 +395,11 @@ export class PriceScale {
 			const value = k * step;
 			let label = this._labels.get(value);
 			if (label === undefined) {
-				label = percent ? `${fixed(value, this.decimals)}%` : fixed(value, this.decimals);
+				label = percent
+					? `${fixed(value, this.decimals)}%`
+					: this.mode === 'normal' && !this.plainLabels
+						? this.formatPrice(value, this.minMove, this.decimals, this.priceFormat, step)
+						: fixed(value, this.decimals);
 				this._labels.set(value, label);
 			}
 			this.tickValues[count] = value;
@@ -391,7 +446,7 @@ export class PriceScale {
 			const tickPrice = prices[i]!;
 			let label = this._labels.get(tickPrice);
 			if (label === undefined) {
-				label = this.formatPrice(tickPrice);
+				label = this.formatPrice(tickPrice, this.minMove, this.precision, this.priceFormat, finest);
 				this._labels.set(tickPrice, label);
 			}
 			this.tickValues[i] = Math.log10(tickPrice);
@@ -417,7 +472,10 @@ export class PriceScale {
 		} else {
 			decimals = Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, -Math.floor(Math.log10(step) + 1e-9)));
 		}
-		if (decimals !== this.decimals || this._labels.size > MAX_LABELS) {
+		// Compact labels have the digits the step needs, whatever the decimals.
+		const restep = step !== this._tickStep && this.priceFormat === 'compact';
+		this._tickStep = step;
+		if (decimals !== this.decimals || restep || this._labels.size > MAX_LABELS) {
 			this.decimals = decimals;
 			this._labels.clear();
 			this.formatVersion++;
@@ -465,9 +523,4 @@ export function decimalsOf(minMove: number): number {
 		}
 	}
 	return MAX_DECIMALS * 2;
-}
-
-/** `value` with `decimals` decimals, without a sign on a value that rounds to zero. */
-function fixed(value: number, decimals: number): string {
-	return (Math.abs(value) < 0.5 * 10 ** -decimals ? 0 : value).toFixed(decimals);
 }
