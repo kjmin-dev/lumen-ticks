@@ -46,6 +46,7 @@ export {
 	macd,
 	obv,
 	rsi,
+	sar,
 	sma,
 	stochastic,
 	supertrend,

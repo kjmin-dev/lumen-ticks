@@ -40,23 +40,24 @@ the same bits as a full computation.
 
 ## Built-in indicators
 
-| Name         | Default inputs                           | Parameters (defaults)                  | Outputs                       |
-| ------------ | ---------------------------------------- | -------------------------------------- | ----------------------------- |
-| `sma`        | `close`                                  | `period` 20                            | `value`                       |
-| `ema`        | `close`                                  | `period` 20                            | `value`                       |
-| `wma`        | `close`                                  | `period` 20                            | `value`                       |
-| `rsi`        | `close`                                  | `period` 14                            | `value`                       |
-| `macd`       | `close`                                  | `fast` 12, `slow` 26, `signal` 9       | `macd`, `signal`, `histogram` |
-| `bollinger`  | `close`                                  | `period` 20, `multiplier` 2            | `upper`, `middle`, `lower`    |
-| `atr`        | `high`, `low`, `close`                   | `period` 14                            | `value`                       |
-| `stochastic` | `high`, `low`, `close`                   | `kPeriod` 14, `kSmooth` 1, `dPeriod` 3 | `k`, `d`                      |
-| `vwap`       | `high`, `low`, `close`, `volume`, `time` | `anchor` 86400000, `offset` 0          | `value`                       |
-| `highest`    | `high`                                   | `period` 20                            | `value`                       |
-| `lowest`     | `low`                                    | `period` 20                            | `value`                       |
-| `obv`        | `close`, `volume`                        |                                        | `value`                       |
-| `cci`        | `hlc3`                                   | `period` 20                            | `value`                       |
-| `adx`        | `high`, `low`, `close`                   | `period` 14, `smoothing` 14            | `adx`, `plusDi`, `minusDi`    |
-| `supertrend` | `high`, `low`, `close`                   | `period` 10, `multiplier` 3            | `up`, `down`                  |
+| Name         | Default inputs                           | Parameters (defaults)                         | Outputs                       |
+| ------------ | ---------------------------------------- | --------------------------------------------- | ----------------------------- |
+| `sma`        | `close`                                  | `period` 20                                   | `value`                       |
+| `ema`        | `close`                                  | `period` 20                                   | `value`                       |
+| `wma`        | `close`                                  | `period` 20                                   | `value`                       |
+| `rsi`        | `close`                                  | `period` 14                                   | `value`                       |
+| `macd`       | `close`                                  | `fast` 12, `slow` 26, `signal` 9              | `macd`, `signal`, `histogram` |
+| `bollinger`  | `close`                                  | `period` 20, `multiplier` 2                   | `upper`, `middle`, `lower`    |
+| `atr`        | `high`, `low`, `close`                   | `period` 14                                   | `value`                       |
+| `stochastic` | `high`, `low`, `close`                   | `kPeriod` 14, `kSmooth` 1, `dPeriod` 3        | `k`, `d`                      |
+| `vwap`       | `high`, `low`, `close`, `volume`, `time` | `anchor` 86400000, `offset` 0                 | `value`                       |
+| `highest`    | `high`                                   | `period` 20                                   | `value`                       |
+| `lowest`     | `low`                                    | `period` 20                                   | `value`                       |
+| `obv`        | `close`, `volume`                        |                                               | `value`                       |
+| `cci`        | `hlc3`                                   | `period` 20                                   | `value`                       |
+| `adx`        | `high`, `low`, `close`                   | `period` 14, `smoothing` 14                   | `adx`, `plusDi`, `minusDi`    |
+| `supertrend` | `high`, `low`, `close`                   | `period` 10, `multiplier` 3                   | `up`, `down`                  |
+| `sar`        | `high`, `low`, `close`                   | `start` 0.02, `increment` 0.02, `maximum` 0.2 | `value`                       |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -88,6 +89,10 @@ nothing to move from and is left out.
 of the bar. It only moves with the trend, and changes sides when a bar closes beyond it. `up` has a
 value in a rising trend and `down` in a falling one, so each keeps its color; their last values are not
 labeled on the axis, since one of them is always an old one. The first bar counts as falling.
+
+**Parabolic SAR** starts with a rising trend when the second bar closes above the first, and never lies
+inside the two bars before. Its line crosses the price at every turn; `lineStyle: 'dotted'` comes
+closer to the usual row of dots.
 
 ## Histograms of your own data
 

@@ -14,6 +14,7 @@ import {
 	obv,
 	resolveParams,
 	rsi,
+	sar,
 	sma,
 	stochastic,
 	supertrend,
@@ -304,6 +305,44 @@ function supertrendRef(h: number[], l: number[], c: number[], n: number, factor:
 	return [up, down];
 }
 
+/** One trend at a time, from its first bar to the one that reaches the stop. */
+function sarRef(h: number[], l: number[], c: number[], start: number, increment: number, maximum: number): number[] {
+	const rows = h.map((_, i) => i).filter(i => !isNaN(h[i]! + l[i]! + c[i]!));
+	const out = h.map(() => NaN);
+	// In a falling trend everything is mirrored: highs are lows and signs change.
+	const highOf = (k: number, side: number): number => (side > 0 ? h[rows[k]!]! : -l[rows[k]!]!);
+	const lowOf = (k: number, side: number): number => (side > 0 ? l[rows[k]!]! : -h[rows[k]!]!);
+	const bounded = (stop: number, k: number, side: number): number =>
+		Math.min(stop, lowOf(k - 1, side), k > 1 ? lowOf(k - 2, side) : Infinity);
+	if (rows.length < 2) {
+		return out;
+	}
+	let side = c[rows[1]!]! > c[rows[0]!]! ? 1 : -1;
+	let k = 1;
+	let stop = lowOf(0, side);
+	let extreme = highOf(1, side);
+	stop += start * (extreme - stop);
+	let share = start;
+	let opening = true;
+	while (k < rows.length) {
+		if (stop > lowOf(k, side)) {
+			stop = -Math.max(extreme, highOf(k, side));
+			side = -side;
+			extreme = highOf(k, side);
+			share = start;
+		} else if (!opening && highOf(k, side) > extreme) {
+			extreme = highOf(k, side);
+			share = Math.min(share + increment, maximum);
+		}
+		opening = false;
+		stop = bounded(stop, k, side);
+		out[rows[k]!] = side * stop;
+		k++;
+		stop += share * (extreme - stop);
+	}
+	return out;
+}
+
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
 
 interface Bars {
@@ -502,6 +541,16 @@ describe('indicator kernels against brute force', () => {
 				expect(stops.map(isNaN)).toEqual(stops.map((_, i) => i < 9));
 				expect([up![9], down![9]]).toEqual([NaN, stops[9]]);
 			});
+
+			it('sar', () => {
+				for (const [start, increment, maximum] of [
+					[0.02, 0.02, 0.2],
+					[0.01, 0.05, 0.12],
+				] as const) {
+					const output = run(sar, { start, increment, maximum }, [data.h, data.l, data.c], first)[0]!;
+					expect(mismatch(output, sarRef(data.h, data.l, data.c, start, increment, maximum), 1e-9)).toBeNull();
+				}
+			});
 		});
 	}
 
@@ -548,6 +597,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[sar, {}, [clean.h, clean.l, clean.c]],
 			[adx, { period: 14, smoothing: 5 }, [clean.h, clean.l, clean.c]],
 			[cci, {}, [typical(clean)]],
 			[obv, {}, [clean.c, clean.v]],

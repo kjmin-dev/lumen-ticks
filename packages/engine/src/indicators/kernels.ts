@@ -812,3 +812,86 @@ export function supertrendKernel(
 		buffer[4 * stride + r] = down;
 	}
 }
+
+/**
+ * Parabolic SAR (stop and reverse) after Wilder: a stop that closes in on the price by a share of
+ * its distance to the extreme of the trend. The share starts at `start`, grows by `increment` with
+ * every new extreme up to `maximum`, and the trend turns when a bar reaches the stop, which then
+ * starts from the extreme. The stop never lies inside the two bars before.
+ *
+ * Inputs: high, low, close (the first trend is up when the second bar closes above the first).
+ * Params: start, increment, maximum. Cumulative; a missing bar is left out. State: bars seen (up to
+ * 2), direction, stop, extreme, share, high and low of the last bar and of the one before, close of
+ * the last bar.
+ */
+export function sarKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const start = params[0]!;
+	const increment = params[1]!;
+	const maximum = params[2]!;
+	const stride = buffer.length / 4;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[r]!;
+		const low = buffer[stride + r]!;
+		const close = buffer[2 * stride + r]!;
+		const all = high + low + close;
+		if (all - all !== 0) {
+			buffer[3 * stride + r] = NaN;
+			continue;
+		}
+		const seen = state[0]!;
+		const high1 = state[5]!;
+		const low1 = state[6]!;
+		if (seen === 0) {
+			buffer[3 * stride + r] = NaN;
+		} else {
+			let turned = false;
+			if (seen === 1) {
+				const rising = close > state[9]!;
+				state[1] = rising ? 1 : -1;
+				state[2] = rising ? low1 : high1;
+				state[3] = rising ? high : low;
+				state[4] = start;
+				turned = true;
+			}
+			let extreme = state[3]!;
+			let stop = state[2]! + state[4]! * (extreme - state[2]!);
+			if (state[1]! > 0 ? stop > low : stop < high) {
+				// The new trend starts from the extreme of the old one, or of this bar if it went further.
+				const falls = state[1]! > 0;
+				stop = falls ? (high > extreme ? high : extreme) : low < extreme ? low : extreme;
+				extreme = falls ? low : high;
+				state[1] = falls ? -1 : 1;
+				state[4] = start;
+				turned = true;
+			}
+			const rising = state[1]! > 0;
+			if (!turned && (rising ? high > extreme : low < extreme)) {
+				extreme = rising ? high : low;
+				const share = state[4]! + increment;
+				state[4] = share < maximum ? share : maximum;
+			}
+			if (rising ? low1 < stop : high1 > stop) {
+				stop = rising ? low1 : high1;
+			}
+			if (seen === 2 && (rising ? state[8]! < stop : state[7]! > stop)) {
+				stop = rising ? state[8]! : state[7]!;
+			}
+			state[2] = stop;
+			state[3] = extreme;
+			buffer[3 * stride + r] = stop;
+		}
+		state[0] = seen < 2 ? seen + 1 : 2;
+		state[7] = high1;
+		state[8] = low1;
+		state[5] = high;
+		state[6] = low;
+		state[9] = close;
+	}
+}

@@ -10,6 +10,7 @@ import {
 	macdKernel,
 	obvKernel,
 	rsiKernel,
+	sarKernel,
 	smaKernel,
 	stochasticKernel,
 	supertrendKernel,
@@ -233,6 +234,21 @@ export const supertrend: IndicatorDefinition = {
 	warmup: window(0),
 };
 
+export const sar: IndicatorDefinition = {
+	name: 'sar',
+	inputs: ['high', 'low', 'close'],
+	outputs: [{ name: 'value', color: '#2962ff' }],
+	params: [
+		{ name: 'start', default: 0.02, min: 0, max: 1 },
+		{ name: 'increment', default: 0.02, min: 0, max: 1 },
+		{ name: 'maximum', default: 0.2, min: 0, max: 1 },
+	],
+	kernel: sarKernel,
+	stateSize: constant(10),
+	lookback: constant(0),
+	warmup: constant(1),
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -250,4 +266,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	cci,
 	adx,
 	supertrend,
+	sar,
 ];
