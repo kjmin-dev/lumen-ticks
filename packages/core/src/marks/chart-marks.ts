@@ -359,8 +359,9 @@ export class ChartMarks implements MarkSeriesHost {
 			}
 		}
 		if (fallback) {
-			// A series that does not autoscale follows the others of its scale; where there is none to
-			// follow, the scale would have no range, and the series is fitted after all.
+			// A series that does not autoscale follows the others of its scale, also while they have nothing
+			// in view and the scale keeps its range. Where there is none to follow, it is fitted after all,
+			// in every frame: its prices change as the view moves and with the data.
 			for (let i = 0; i < list.length; i++) {
 				const series = list[i]!;
 				const options = series.seriesOptions;
@@ -368,12 +369,22 @@ export class ChartMarks implements MarkSeriesHost {
 					continue;
 				}
 				const axis = this._axes.get(series.scaleId);
-				if (!(axis.low <= axis.high) && !axis.scale.hasRange) {
+				if (!(axis.low <= axis.high) && (!axis.scale.hasRange || !this._followed(axis))) {
 					series.extent(extent);
 					include(axis, extent.low, extent.high);
 				}
 			}
 		}
+	}
+
+	/** Whether a scale has a series that sets its range: one of the bars, or marks that autoscale. */
+	private _followed(axis: PriceAxis): boolean {
+		return (
+			axis.first !== null ||
+			this.list.some(({ scaleId, seriesOptions }) => {
+				return seriesOptions.visible && seriesOptions.autoscale && scaleId === axis.id;
+			})
+		);
 	}
 
 	// Saved state

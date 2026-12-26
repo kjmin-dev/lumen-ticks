@@ -94,8 +94,9 @@ pixel.
 
 **Autoscale.** A scatter's points in view take part in the autoscale of its price scale, like the
 values of a line. A heatmap's grid does not by default, so the book follows the candles instead of
-squeezing them; `autoscale` changes either. A series alone on its scale is fitted whatever the
-option says.
+squeezing them; `autoscale` changes either. A series alone on its scale (no visible series of bars,
+and no other marks that autoscale) is fitted whatever the option says, and again as its data or the
+view change.
 
 **Many marks.** The engine sends a window around the view to the selected renderer. Each renderer uses the same levels of detail.
 

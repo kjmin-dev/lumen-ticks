@@ -302,6 +302,33 @@ describe('heatmap and scatter series on a chart', () => {
 		expect(t.lit().length).toBeGreaterThan(0);
 	});
 
+	it('fits a heatmap that is alone on its scale again when its prices change', async () => {
+		const heat = t.chart.addSeries('heatmap', { timeline: true });
+		const book = grid(50, 20, () => 1);
+		heat.setData({ ...book, priceStart: 100 });
+		await t.settle();
+		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 100, to: 120 });
+		heat.setData({ ...book, priceStart: 50_000 });
+		await t.settle();
+		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 50_000, to: 50_020 });
+		// A range set by hand stays.
+		heat.priceScale().setVisibleRange({ from: 0, to: 10 });
+		heat.setData({ ...book, priceStart: 100 });
+		await t.settle();
+		expect(heat.priceScale().getVisibleRange()).toEqual({ from: 0, to: 10 });
+	});
+
+	it('leaves the scale of bars that are out of view to them', async () => {
+		await withBars();
+		const heat = t.chart.addSeries('heatmap');
+		heat.setData(grid(10, 200, () => 1, 200));
+		await t.settle();
+		t.chart.timeScale().setVisibleLogicalRange({ from: 201, to: 209 });
+		await t.settle();
+		// The grid of the heatmap reaches from 90 to 290.
+		expect(t.chart.priceScale().getVisibleRange()!.to).toBeLessThan(120);
+	});
+
 	it('shows the data set last, whatever was asked for before it', async () => {
 		await withBars();
 		const scatter = t.chart.addSeries('scatter', { pointSize: 1 });
