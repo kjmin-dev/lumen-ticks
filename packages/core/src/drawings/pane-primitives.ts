@@ -191,16 +191,20 @@ export class PanePrimitives {
 	}
 
 	private readonly _onKey = (event: KeyboardEvent): void => {
-		if (
-			event.target !== this._layout.root ||
-			event.defaultPrevented ||
-			event.isComposing ||
-			event.altKey ||
-			event.metaKey ||
-			event.ctrlKey
-		)
+		if (event.target !== this._layout.root || event.defaultPrevented || event.isComposing || event.altKey) return;
+		const drawings = this.drawings;
+		if (drawings === null) {
 			return;
-		if (this.drawings?.key(event.key) === true) {
+		}
+		let used: boolean;
+		if (event.ctrlKey || event.metaKey) {
+			// The letter the key writes, or the one of its place where it writes none (a Greek layout).
+			const letter = /^[a-z]$/i.test(event.key) ? event.key : event.code.replace(/^Key/, '');
+			used = drawings.shortcut(letter.toLowerCase(), event.shiftKey);
+		} else {
+			used = drawings.key(event.key);
+		}
+		if (used) {
 			event.preventDefault();
 		}
 	};

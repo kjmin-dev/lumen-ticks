@@ -2,11 +2,13 @@ import type { TimeIndex } from '../model/time-index.js';
 import { type DrawTarget, HIT_BODY, HIT_NONE, type PanePrimitive, type PrimitiveBounds } from '../primitives.js';
 import type { HitResult, PaneViewState, PrimitiveEntry, PrimitiveLayers } from '../render/primitive-host.js';
 import { Drawing, type DrawingOwner, type DrawingStyle } from './drawing.js';
+import { type DrawingEdit, DrawingHistory, type DrawingSnapshot, withChange } from './history.js';
 import {
 	type DrawingApi,
 	type DrawingEvent,
 	type DrawingInput,
 	type DrawingOptions,
+	type DrawingPoint,
 	type DrawingState,
 	type DrawingStateEvent,
 	type DrawingType,
@@ -56,7 +58,52 @@ const PRESSED = 3;
 /** A drawing is being dragged. */
 const DRAGGING = 4;
 
-type Handler = (drawing: DrawingApi | null) => void;
+type Handler = (value: DrawingApi | DrawingApi[] | null) => void;
+
+/** How far a copy is from its original, in CSS pixels each way: enough to tell the two apart. */
+const COPY_OFFSET = 20;
+
+/** The drawings copied last with the keyboard, for every chart of the page. */
+let copied: DrawingState[] = [];
+/** How often they were pasted. */
+let pastes = 0;
+
+/** A drawing that is moved, and where its points were before. */
+class Grip {
+	public readonly times: Float64Array;
+	public readonly prices: Float64Array;
+	public readonly logical: Float64Array;
+	/** Where the move puts the points: time and price of each. */
+	public readonly targets: Float64Array;
+
+	public constructor(public readonly drawing: Drawing) {
+		this.times = drawing.times.slice();
+		this.prices = drawing.prices.slice();
+		this.logical = drawing.logical.slice();
+		this.targets = new Float64Array(2 * drawing.count);
+	}
+
+	/** The points before the move. */
+	public points(): DrawingPoint[] {
+		return Array.from(this.times, (time, k) => ({ time, price: this.prices[k]! }));
+	}
+
+	/** Puts the points where the move aims. */
+	public land(): void {
+		for (let k = 0; k < this.drawing.count; k++) {
+			this.drawing.setPoint(k, this.targets[2 * k]!, this.targets[2 * k + 1]!);
+		}
+		this.drawing.pointsChanged();
+	}
+
+	/** Puts the points back to where they were. */
+	public putBack(): void {
+		for (let k = 0; k < this.drawing.count; k++) {
+			this.drawing.setPoint(k, this.times[k]!, this.prices[k]!);
+		}
+		this.drawing.pointsChanged();
+	}
+}
 
 /**
  * The drawings of a chart: the API, the events, and the pointer and keyboard interaction that
@@ -71,6 +118,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	private readonly _byId = new Map<string, Drawing>();
 	private readonly _handlers = new Map<string, Set<Handler>>();
 	private readonly _hit: HitResult = { entry: null, hit: HIT_NONE };
+	private readonly _history = new DrawingHistory(drawing => this._snapshot(drawing));
 
 	private _state = IDLE;
 	private _tool: DrawingType | null = null;
@@ -79,7 +127,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	private _editing: Drawing | null = null;
 	/** Points of the new drawing placed so far. */
 	private _placed = 0;
-	private _selected: Drawing | null = null;
+	/** The selected drawings, in the order they were selected. */
+	private _selection: readonly Drawing[] = [];
 	/** Entry under the pointer and what part of it, for the highlight. */
 	private _hovered: PrimitiveEntry | null = null;
 	private _hoveredHit = HIT_NONE;
@@ -100,12 +149,16 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	/** The drawing pressed, and the handle being dragged (`1 + k`, see `Drawing.moveHandle`) or its body (0). */
 	private _pressedDrawing: Drawing | null = null;
 	private _dragHit = HIT_BODY;
-	/** Points before the drag, to move from and to restore on Escape. */
-	private _startTimes = new Float64Array(3);
-	private _startPrices = new Float64Array(3);
-	private _startLogical = new Float64Array(3);
-	/** Where a drag puts the points: time and price of each. */
-	private readonly _targets = new Float64Array(6);
+	/**
+	 * The drawings a drag moves: the one pressed and, by its body, the others selected with it. Where
+	 * they were before, to move from and to put them back on Escape.
+	 */
+	private _grips: readonly Grip[] = [];
+	/** The drawings the last press and the one before it landed on, for a double click. */
+	private _lastPressed: Drawing | null = null;
+	private _pressedBefore: Drawing | null = null;
+	/** What the press makes the selection if it turns out a click and not a drag, or null. */
+	private _clicked: readonly Drawing[] | null = null;
 	private _zMin = 0;
 	private _zMax = 0;
 	/** Taken by `Drawing.update` for a drawing on the overlay, whose bounds nothing reads. */
@@ -140,8 +193,12 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		const view = this._viewOf(state.priceScaleId);
 		const drawing = new Drawing(this, state);
+		// Around the event too: what its handlers do to the drawings is part of the step.
+		this._history.begin();
+		this._history.touch(drawing);
 		this._attach(drawing, view);
 		this._emit('created', drawing);
+		this._history.end();
 		return drawing;
 	}
 
@@ -170,29 +227,41 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		if (target === undefined || !target.alive || this._byId.get(target.id) !== target) {
 			return;
 		}
-		if (this._editing === target) {
-			this._endEdit(false);
-		}
 		if (this._pressedDrawing === target) {
-			// Removed while pressed or dragged (by an event handler): the gesture ends with it.
-			this._pressedDrawing = null;
-			this._state = IDLE;
+			// Removed while pressed or dragged (by an event handler): the gesture ends with it. It is put
+			// back first, so that an undo brings it back to where it was and not to the middle of the way.
+			this._endDrag(false);
+		} else if (this._pressedDrawing !== null) {
+			// One that is dragged along leaves the others to go on.
+			const grip = this._grips.find(other => other.drawing === target);
+			if (grip !== undefined) {
+				this._grips = this._grips.filter(other => other !== grip);
+				grip.putBack();
+			}
 		}
+		this._history.begin();
+		this._history.touch(target);
 		this._byId.delete(target.id);
 		target.alive = false;
 		this._host.layers.detach(target);
 		if (this._hovered?.primitive === target) {
 			this._setHovered(null, HIT_NONE);
 		}
-		if (this._selected === target) {
-			this._select(null);
+		if (this._selection.includes(target)) {
+			this._select(this._selection.filter(other => other !== target));
 		}
 		this._host.invalidateOverlay();
 		this._emit('removed', target);
+		this._history.end();
 	}
 
 	public clear(): void {
 		this.cancelTool();
+		this._history.begin();
+		if (this._selection.length > 1) {
+			// At once, not one after the other with an event for each.
+			this._select([]);
+		}
 		// From the top down: the layer finds its last entry at once, so a thousand drawings go in a
 		// thousand steps, not half a million.
 		const drawings = this.list();
@@ -201,6 +270,51 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		for (const drawing of this._byId.values()) {
 			this.remove(drawing);
+		}
+		this._history.end();
+	}
+
+	public duplicate(drawing: DrawingApi | string): DrawingApi {
+		const id = typeof drawing === 'string' ? drawing : drawing.id;
+		const original = this._byId.get(id);
+		if (original === undefined || (typeof drawing !== 'string' && drawing !== original)) {
+			throw new Error(`lumen-ticks: there is no drawing with id "${id}" to duplicate`);
+		}
+		return this._copy([original.toJSON()])[0]!;
+	}
+
+	public undo(): boolean {
+		return this._dropGesture() || this._apply(true);
+	}
+
+	public redo(): boolean {
+		return this._dropGesture() || this._apply(false);
+	}
+
+	public canUndo(): boolean {
+		return this._state === DRAGGING || this._state === PLACING || this._history.canUndo;
+	}
+
+	public canRedo(): boolean {
+		return this._history.canRedo;
+	}
+
+	public batch(changes: () => void, options: { undoable?: boolean } = {}): void {
+		const history = this._history;
+		const recorded = options.undoable !== false;
+		if (recorded) {
+			history.begin();
+		} else {
+			history.pause();
+		}
+		try {
+			changes();
+		} finally {
+			if (recorded) {
+				history.end();
+			} else {
+				history.resume();
+			}
 		}
 	}
 
@@ -211,11 +325,19 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 	 * with one `changed`. A drawing no state names is removed (`removed`), as is one whose state has
 	 * another type or price scale, which a drawing cannot change; the states without a drawing are
 	 * added (`created`). The drawings end up in the order of the states, bottom to top. A tool or a
-	 * drag in progress ends first; a selected drawing that stays, stays selected.
+	 * drag in progress ends first; a selected drawing that stays, stays selected. The history starts
+	 * over: its steps are about drawings that may be others now.
 	 */
 	public restore(states: readonly ConstructorParameters<typeof Drawing>[1][]): void {
 		this.cancelTool();
 		this._endDrag(false);
+		this._history.pause();
+		this._restore(states);
+		this._history.resume();
+		this._history.clear();
+	}
+
+	private _restore(states: readonly ConstructorParameters<typeof Drawing>[1][]): void {
 		const byId = this._byId;
 		if (byId.size > 0) {
 			const kept = new Set<Drawing>();
@@ -258,7 +380,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			} else {
 				if (drawing.restore(state)) {
 					this._noteZ(drawing.zIndex);
-					this.changed(drawing);
+					this._host.invalidateOverlay();
+					this._emit('changed', drawing);
 				}
 				entry = layers.entryOf(drawing);
 			}
@@ -305,14 +428,25 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		return this._tool;
 	}
 
-	public select(drawing: DrawingApi | string | null): void {
-		const target = drawing === null ? undefined : this._byId.get(typeof drawing === 'string' ? drawing : drawing.id);
-		// A drawing that was removed, or is another chart's, selects nothing, as an unknown id does.
-		this._select(target !== undefined && (typeof drawing === 'string' || drawing === target) ? target : null);
+	public select(drawing: DrawingApi | string | readonly (DrawingApi | string)[] | null): void {
+		const wanted = drawing === null ? [] : Array.isArray(drawing) ? drawing : [drawing];
+		const targets = new Set<Drawing>();
+		for (const one of wanted as readonly (DrawingApi | string)[]) {
+			const target = this._byId.get(typeof one === 'string' ? one : one.id);
+			// A drawing that was removed, or is another chart's, selects nothing, as an unknown id does.
+			if (target !== undefined && (typeof one === 'string' || one === target)) {
+				targets.add(target);
+			}
+		}
+		this._select([...targets]);
 	}
 
 	public selected(): DrawingApi | null {
-		return this._selected;
+		return this.selectedDrawing;
+	}
+
+	public selection(): DrawingApi[] {
+		return [...this._selection];
 	}
 
 	public hovered(): DrawingApi | null {
@@ -334,7 +468,11 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	public subscribe(event: DrawingEvent, handler: (drawing: DrawingApi) => void): () => void;
 	public subscribe(event: DrawingStateEvent, handler: (drawing: DrawingApi | null) => void): () => void;
-	public subscribe(event: DrawingEvent | DrawingStateEvent, handler: (drawing: DrawingApi) => void): () => void {
+	public subscribe(event: 'selection', handler: (drawings: DrawingApi[]) => void): () => void;
+	public subscribe(
+		event: DrawingEvent | DrawingStateEvent | 'selection',
+		handler: ((drawing: DrawingApi) => void) | ((drawings: DrawingApi[]) => void),
+	): () => void {
 		let set = this._handlers.get(event);
 		if (set === undefined) {
 			set = new Set();
@@ -349,10 +487,18 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	// DrawingOwner
 
+	public changing(drawing: Drawing): void {
+		if (drawing.alive) {
+			this._history.begin();
+			this._history.touch(drawing);
+		}
+	}
+
 	public changed(drawing: Drawing): void {
 		if (drawing.alive) {
 			this._host.invalidateOverlay();
 			this._emit('changed', drawing);
+			this._history.end();
 		}
 	}
 
@@ -366,6 +512,11 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 		this._noteZ(drawing.zIndex);
 		this._emit('changed', drawing);
+		this._history.end();
+	}
+
+	public paneLeft(): number {
+		return this._host.paneLeft();
 	}
 
 	public outermost(top: boolean): Drawing | null {
@@ -390,9 +541,10 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	/**
 	 * A press at `(x, y)`, pane CSS pixels, in the read phase of a frame. Returns true when drawings
-	 * take it (a tool places a point, a drawing is pressed); otherwise the chart pans.
+	 * take it (a tool places a point, a drawing is pressed); otherwise the chart pans. With `shift`,
+	 * the drawing joins the selection or leaves it.
 	 */
-	public press(x: number, y: number, pointerType: string): boolean {
+	public press(x: number, y: number, pointerType: string, shift: boolean): boolean {
 		const touch = pointerType !== 'mouse';
 		this._tolerance = touch ? TOUCH_TOLERANCE : MOUSE_TOLERANCE;
 		this._slop = touch ? TOUCH_SLOP : MOUSE_SLOP;
@@ -400,6 +552,8 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._pressY = y;
 		this._pressing = true;
 		this._moved = false;
+		this._pressedBefore = this._lastPressed;
+		this._lastPressed = null;
 		if (this._state === ARMED) {
 			return this._startNew(x, y);
 		}
@@ -408,18 +562,33 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			return true;
 		}
 		if (!this._hitTest(x, y, this._tolerance)) {
-			this._select(null);
+			// With shift a near miss does not cost the drawings selected so far.
+			if (!shift) {
+				this._select([]);
+			}
 			return false;
 		}
 		const entry = this._hit.entry!;
 		const drawing = entry.primitive instanceof Drawing && entry.owner === this ? entry.primitive : null;
 		if (drawing === null) {
 			// Primitives of the application are hovered and highlighted, not edited.
-			this._select(null);
+			if (!shift) {
+				this._select([]);
+			}
 			return false;
 		}
-		this._select(drawing);
-		if (drawing.options().locked) {
+		this._lastPressed = drawing;
+		const selection = this._selection;
+		const among = selection.includes(drawing);
+		const next = !shift ? [drawing] : among ? selection.filter(other => other !== drawing) : [...selection, drawing];
+		this._clicked = null;
+		if (among && !drawing.options().locked) {
+			// It may become a drag of everything selected: what a click does waits for the release.
+			this._clicked = next;
+		} else {
+			this._select(next);
+		}
+		if (!drawing.alive || drawing.options().locked) {
 			return false;
 		}
 		this._state = PRESSED;
@@ -427,7 +596,11 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._editing = null;
 		this._pressLogical = entry.view.xToLogical(x);
 		this._pressPrice = entry.view.yToPrice(y);
-		this._remember(drawing);
+		this._grips = [new Grip(drawing)];
+		if (this._dragHit === HIT_BODY) {
+			const others = this._selection.filter(other => other !== drawing && !other.options().locked);
+			this._grips = [...this._grips, ...others.map(other => new Grip(other))];
+		}
 		this._pressedDrawing = drawing;
 		return true;
 	}
@@ -444,9 +617,9 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			return;
 		}
 		if (this._state === PRESSED && this._moved) {
-			const drawing = this._pressedDrawing!;
 			this._state = DRAGGING;
-			this._beginEdit(drawing);
+			this._beginEdit(this._pressedDrawing!);
+			this._showDragged(false);
 		}
 		if (this._state === DRAGGING) {
 			this._dragTo(x, y);
@@ -468,8 +641,11 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			this._dragTo(x, y);
 			this._endDrag(true);
 		} else if (this._state === PRESSED) {
-			this._state = IDLE;
-			this._pressedDrawing = null;
+			const clicked = this._clicked;
+			this._endDrag(false);
+			if (clicked !== null) {
+				this._select(clicked);
+			}
 		}
 	}
 
@@ -480,6 +656,14 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			this._endDrag(false);
 		} else if (this._state === PLACING) {
 			this.cancelTool();
+		}
+	}
+
+	/** The last two presses were a double click: on a drawing, if both landed on it and neither dragged it. */
+	public doubleClick(): void {
+		const drawing = this._lastPressed;
+		if (drawing !== null && drawing === this._pressedBefore && drawing.alive && !this._moved) {
+			this._emit('doubleClicked', drawing);
 		}
 	}
 
@@ -514,12 +698,16 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		if (drawing === null) {
 			return;
 		}
-		const view = this._viewOf(drawing.priceScaleId);
-		if (view.version === this._heldView) {
+		if (this._editedView(drawing) === this._heldView) {
 			return;
 		}
+		const view = this._viewOf(drawing.priceScaleId);
 		if (this._state === DRAGGING) {
 			this._dragTo(this._heldX, this._heldY);
+			for (const grip of this._grips) {
+				grip.drawing.update(this._viewOf(grip.drawing.priceScaleId), this._bounds);
+			}
+			return;
 		} else if (this._state === PLACING) {
 			this._follow(this._heldX, this._heldY);
 		} else {
@@ -540,42 +728,62 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 				this.cancelTool();
 				return true;
 			}
-			if (this._selected !== null) {
-				this._select(null);
+			if (this._selection.length > 0) {
+				this._select([]);
 				return true;
 			}
 			return false;
 		}
-		if ((key === 'Delete' || key === 'Backspace') && this._selected !== null && this._state === IDLE) {
-			if (!this._selected.options().locked) {
-				this.remove(this._selected);
-			}
+		if ((key === 'Delete' || key === 'Backspace') && this._selection.length > 0 && this._state === IDLE) {
+			this._removeSelected();
 			return true;
 		}
 		return false;
 	}
 
+	/** Keys pressed with Ctrl or Cmd: a letter, whatever the keyboard writes. Returns true when it was used. */
+	public shortcut(letter: string, shift: boolean): boolean {
+		if (letter === 'z') {
+			return shift ? this.redo() : this.undo();
+		}
+		if (shift) {
+			return false;
+		}
+		if (letter === 'c' && this._selection.length > 0) {
+			// Bottom to top, whatever the order they were selected in, so the copies lie as they do.
+			copied = this.list()
+				.filter(drawing => this._selection.includes(drawing as Drawing))
+				.map(drawing => drawing.toJSON());
+			pastes = 0;
+			return true;
+		}
+		return letter === 'y' ? this.redo() : letter === 'v' && this._paste();
+	}
+
 	/**
-	 * Draws on the overlay: the drawing being edited, then the highlight of the hovered and the
-	 * selected one.
+	 * Draws on the overlay: the drawings being edited, then the highlight of the hovered and the
+	 * selected ones.
 	 */
 	public drawOverlay(target: DrawTarget): void {
 		const editing = this._editing;
-		if (editing !== null && editing.alive) {
-			const view = this._viewOf(editing.priceScaleId);
-			const clipped = view.clip(target);
-			editing.draw(target, view);
-			editing.drawHighlight(target, view, false, true);
-			if (clipped) target.context.restore();
+		if (this._state === DRAGGING) {
+			for (const grip of this._grips) {
+				this._drawEdited(target, grip.drawing);
+			}
+		} else if (editing !== null) {
+			this._drawEdited(target, editing);
 		}
 		const hovered = this._hovered;
-		const selected = this._selected;
-		if (hovered !== null && hovered.primitive !== editing) {
+		if (hovered !== null && !this._edited(hovered.primitive)) {
 			const clipped = hovered.view.clip(target);
-			hovered.primitive.drawHighlight?.(target, hovered.view, true, hovered.primitive === selected);
+			const selected = this._selection.includes(hovered.primitive as Drawing);
+			hovered.primitive.drawHighlight?.(target, hovered.view, true, selected);
 			if (clipped) target.context.restore();
 		}
-		if (selected !== null && selected !== editing && selected !== hovered?.primitive && selected.alive) {
+		for (const selected of this._selection) {
+			if (selected === hovered?.primitive || !selected.alive || this._edited(selected)) {
+				continue;
+			}
 			const view = this._viewOf(selected.priceScaleId);
 			const clipped = view.clip(target);
 			selected.drawHighlight(target, view, false, true);
@@ -583,20 +791,42 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 	}
 
+	private _drawEdited(target: DrawTarget, drawing: Drawing): void {
+		if (!drawing.alive) {
+			return;
+		}
+		const view = this._viewOf(drawing.priceScaleId);
+		const clipped = view.clip(target);
+		drawing.draw(target, view);
+		drawing.drawHighlight(target, view, false, true);
+		if (clipped) target.context.restore();
+	}
+
+	/** Whether a primitive is drawn on the overlay as a whole. */
+	private _edited(primitive: PanePrimitive): boolean {
+		return (
+			primitive === this._editing || (this._state === DRAGGING && this._grips.some(grip => grip.drawing === primitive))
+		);
+	}
+
 	/**
 	 * Boxes of the device pixels `drawOverlay` colors while no drawing is edited: the handles of the
 	 * hovered and the selected drawing (see `Drawing.highlightBoxes`), in the pane's coordinates, four
 	 * numbers each from the start of `out`, which holds two drawings' handles. Returns how many
-	 * numbers it wrote, or -1 when what it draws cannot be bounded: a drawing is being edited, or a
-	 * primitive of the application is highlighted.
+	 * numbers it wrote, or -1 when what it draws cannot be bounded: a drawing is being edited, a
+	 * primitive of the application is highlighted, or more than one drawing is selected.
 	 */
 	public highlightBoxes(ratio: number, out: Float64Array): number {
 		const hovered = this._hovered?.primitive ?? null;
-		if (this._editing !== null || (hovered !== null && !(hovered instanceof Drawing) && hovered.drawHighlight)) {
+		if (
+			this._editing !== null ||
+			this._selection.length > 1 ||
+			(hovered !== null && !(hovered instanceof Drawing) && hovered.drawHighlight)
+		) {
 			return -1;
 		}
 		let at = hovered instanceof Drawing ? hovered.highlightBoxes(ratio, out, 0) : 0;
-		const selected = this._selected;
+		const selected = this.selectedDrawing;
 		if (selected !== null && selected !== hovered && selected.alive) {
 			at = selected.highlightBoxes(ratio, out, at);
 		}
@@ -608,37 +838,149 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		return this._hovered?.primitive ?? null;
 	}
 
-	/** The selected drawing, highlighted on the overlay; null for none. */
+	/** The drawing selected last; null for none. */
 	public get selectedDrawing(): Drawing | null {
-		return this._selected;
+		return this._selection.at(-1) ?? null;
 	}
 
 	/** Whether anything is drawn on the overlay. */
 	public get overlayInUse(): boolean {
-		return this._editing !== null || this._hovered !== null || this._selected !== null;
+		return this._editing !== null || this._hovered !== null || this._selection.length > 0;
 	}
 
 	public destroy(): void {
 		this._handlers.clear();
+		this._history.clear();
 		this._byId.clear();
 		this._editing = null;
-		this._selected = null;
+		this._selection = [];
 		this._hovered = null;
+		this._lastPressed = null;
+		this._pressedBefore = null;
 	}
 
 	// Internals
 
-	private _emit(event: string, drawing: Drawing | null): void {
+	private _emit(event: string, value: Drawing | DrawingApi[] | null): void {
 		const set = this._handlers.get(event);
 		if (set === undefined) {
 			return;
 		}
 		for (const handler of set) {
 			try {
-				handler(drawing);
+				handler(value);
 			} catch (error) {
 				this._host.report(error);
 			}
+		}
+	}
+
+	/** What history keeps of a drawing; null while it is not on the chart. */
+	private _snapshot(drawing: Drawing): DrawingSnapshot | null {
+		return this._byId.get(drawing.id) !== drawing
+			? null
+			: {
+					points: drawing.points(),
+					options: drawing.options(),
+					zIndex: drawing.zIndex,
+					seq: this._host.layers.entryOf(drawing)!.seq,
+				};
+	}
+
+	/**
+	 * Adds copies of drawings on top of the others, `steps` times the offset beside the originals and
+	 * all moved alike.
+	 */
+	private _copy(originals: readonly DrawingState[], steps = 1): Drawing[] {
+		const copies = originals.map((original, i) => {
+			const copy = new Drawing(this, Drawing.stateOf({ ...original, id: '', zIndex: this._zMax + 1 + i }));
+			for (let k = 0; k < copy.count; k++) {
+				copy.logical[k] = this._host.times.lookup(copy.times[k]!);
+			}
+			return copy;
+		});
+		const first = copies[0]!;
+		const view = this._viewOf(first.priceScaleId);
+		// Towards the side with more room, so the copy of a drawing at an edge is not out of view.
+		const x = view.logicalToX(first.logical[0]!);
+		const y = view.priceToY(first.prices[0]!);
+		const offset = steps * COPY_OFFSET;
+		const bars = Math.max(steps, Math.round(offset / view.barSpacing));
+		// Before a frame has shown the scale there are no pixels to go by: the copies lie on the originals.
+		this._move(
+			copies.map(copy => new Grip(copy)),
+			x > view.width / 2 ? -bars : bars,
+			y > view.height / 2 ? -offset : offset,
+		);
+		this._history.begin();
+		for (const copy of copies) {
+			this._history.touch(copy);
+			this._attach(copy, this._viewOf(copy.priceScaleId));
+			this._emit('created', copy);
+		}
+		this._history.end();
+		return copies;
+	}
+
+	/** Adds the drawings copied last, each time further from where they were, so none hides another. */
+	private _paste(): boolean {
+		if (copied.length === 0 || this._tool !== null || this._state !== IDLE) {
+			return false;
+		}
+		pastes++;
+		this._select(this._copy(copied, pastes));
+		return true;
+	}
+
+	/** Drops the drag in progress or the drawing being placed. Returns whether there was one. */
+	private _dropGesture(): boolean {
+		if (this._state !== DRAGGING && this._state !== PLACING) {
+			return false;
+		}
+		this.cancelGesture();
+		return true;
+	}
+
+	/** Undoes the last step or redoes the next one. */
+	private _apply(undo: boolean): boolean {
+		const history = this._history;
+		if (history.busy) {
+			// From a batch or the handler of an event: the last step is not finished.
+			return false;
+		}
+		const step = undo ? history.takeUndo() : history.takeRedo();
+		if (step === null) {
+			return false;
+		}
+		// What handlers do now answers to the step and is not a change of its own.
+		history.pause();
+		for (let i = 0; i < step.length; i++) {
+			const edit = step[undo ? step.length - 1 - i : i]!;
+			this._applyEdit(edit.drawing, undo ? edit.after : edit.before, undo ? edit.before : edit.after);
+		}
+		history.resume();
+		return true;
+	}
+
+	/** Takes a drawing from one side of an edit to the other, as far as it still is as the edit left it. */
+	private _applyEdit(drawing: DrawingEdit['drawing'], from: DrawingSnapshot | null, to: DrawingSnapshot | null): void {
+		const now = this._snapshot(drawing);
+		if (to === null) {
+			this.remove(drawing);
+		} else if (now === null) {
+			if (from === null && !this._byId.has(drawing.id)) {
+				// The same object, so what the application holds is on the chart again.
+				drawing.alive = true;
+				drawing.restore(to);
+				const entry = this._attach(drawing, this._viewOf(drawing.priceScaleId));
+				entry.seq = to.seq;
+				this._host.layers.normal.reorder();
+				this._emit('created', drawing);
+			}
+		} else if (from !== null && drawing.restore(withChange(now, from, to))) {
+			this._noteZ(drawing.zIndex);
+			this._host.invalidateOverlay();
+			this._emit('changed', drawing);
 		}
 	}
 
@@ -695,13 +1037,37 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		}
 	}
 
-	private _select(drawing: Drawing | null): void {
-		if (drawing === this._selected) {
+	/** Selects these drawings and no others, those of them that are on the chart. */
+	private _select(drawings: readonly Drawing[]): void {
+		const before = this._selection;
+		const next = drawings.filter(drawing => this._byId.get(drawing.id) === drawing);
+		if (next.length === before.length && next.every((drawing, i) => drawing === before[i])) {
 			return;
 		}
-		this._selected = drawing;
+		const selected = this.selectedDrawing;
+		this._selection = next;
 		this._host.invalidateOverlay();
-		this._emit('selected', drawing);
+		if (this.selectedDrawing !== selected) {
+			this._emit('selected', this.selectedDrawing);
+		}
+		// A handler may have selected something else meanwhile.
+		if (this._selection === next) {
+			this._emit('selection', [...next]);
+		}
+	}
+
+	/** Removes the selected drawings that are not locked, which stay selected. */
+	private _removeSelected(): void {
+		const removed = this._selection.filter(drawing => !drawing.options().locked);
+		this._history.begin();
+		if (removed.length > 1) {
+			// At once, not one after the other with an event for each.
+			this._select(this._selection.filter(drawing => !removed.includes(drawing)));
+		}
+		for (const drawing of removed) {
+			this.remove(drawing);
+		}
+		this._history.end();
 	}
 
 	/**
@@ -744,7 +1110,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			zIndex: this._zMax + 1,
 		});
 		const drawing = new Drawing(this, state);
-		this._hold(x, y, view);
+		this._hold(x, y, drawing);
 		this._placed = 1;
 		this._state = PLACING;
 		this._beginEdit(drawing, view);
@@ -778,7 +1144,7 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 			return;
 		}
 		const view = this._viewOf(drawing.priceScaleId);
-		this._hold(x, y, view);
+		this._hold(x, y, drawing);
 		const point = this._point;
 		if (!this._pointAt(x, y, view, true, point, 0)) {
 			return;
@@ -793,13 +1159,16 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 
 	private _finishNew(): void {
 		const drawing = this._editing!;
+		this._history.begin();
+		this._history.touch(drawing);
 		this._endEdit(true);
 		this._tool = null;
 		this._toolOptions = undefined;
 		this._state = IDLE;
 		this.cursor = '';
-		this._select(drawing);
+		this._select([drawing]);
 		this._emit('created', drawing);
+		this._history.end();
 	}
 
 	/** Takes a drawing out of the drawings layer onto the overlay while it is edited. */
@@ -841,102 +1210,143 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 		this._host.invalidateOverlay();
 	}
 
-	private _remember(drawing: Drawing): void {
-		for (let k = 0; k < drawing.count; k++) {
-			this._startTimes[k] = drawing.times[k]!;
-			this._startPrices[k] = drawing.prices[k]!;
-			this._startLogical[k] = drawing.logical[k]!;
+	/** Notes where the pointer holds the edited drawing (see `keepUnderPointer`). */
+	private _hold(x: number, y: number, drawing: Drawing): void {
+		this._heldX = x;
+		this._heldY = y;
+		this._heldView = this._editedView(drawing);
+	}
+
+	/** A number that changes with every view the edited drawing, and those dragged along, are in. */
+	private _editedView(drawing: Drawing): number {
+		if (this._state !== DRAGGING) {
+			return this._viewOf(drawing.priceScaleId).version;
+		}
+		// Versions only grow, so a sum of them does not come back to what it was.
+		return this._grips.reduce((sum, grip) => sum + this._viewOf(grip.drawing.priceScaleId).version, 0);
+	}
+
+	/** Shows the drawings dragged along in their layer, or takes them out of it for the overlay. */
+	private _showDragged(shown: boolean): void {
+		const layers = this._host.layers;
+		for (const grip of this._grips) {
+			const entry = layers.entryOf(grip.drawing);
+			if (entry !== undefined && grip.drawing !== this._pressedDrawing) {
+				layers.setHidden(entry, !shown);
+			}
 		}
 	}
 
-	/** Notes where the pointer holds the edited drawing (see `keepUnderPointer`). */
-	private _hold(x: number, y: number, view: PaneViewState): void {
-		this._heldX = x;
-		this._heldY = y;
-		this._heldView = view.version;
-	}
-
-	/** Moves the dragged drawing, or its dragged point, for the pointer at `(x, y)`. */
+	/** Moves the dragged drawings, or the dragged point of one, for the pointer at `(x, y)`. */
 	private _dragTo(x: number, y: number): void {
 		const drawing = this._editing;
 		if (drawing === null) {
 			return;
 		}
 		const view = this._viewOf(drawing.priceScaleId);
-		const times = this._host.times;
-		this._hold(x, y, view);
+		this._hold(x, y, drawing);
 		if (this._dragHit > HIT_BODY) {
 			const point = this._point;
 			if (!this._pointAt(x, y, view, true, point, 0)) {
 				return;
 			}
-			times.seed(point[1]!, point[0]!);
+			this._host.times.seed(point[1]!, point[0]!);
 			drawing.moveHandle(this._dragHit - 1, point[1]!, point[2]!);
+			drawing.pointsChanged();
 		} else {
 			// The whole drawing moves by whole bars, and by the pointer's distance on the price axis, from
 			// what was pressed rather than from where that was: the view may have moved since.
 			const shift = Math.round(view.xToLogical(x) - this._pressLogical);
 			const dy = y - view.priceToY(this._pressPrice);
-			const targets = this._targets;
-			for (let k = 0; k < drawing.count; k++) {
-				const at = 2 * k;
-				const position = this._startLogical[k]! + shift;
-				const start = this._startTimes[k]!;
-				let time = shift === 0 ? start : times.timeAt(position, null);
-				if (time === time) {
-					times.seed(time, position);
-				} else {
-					// The chart holds only the bars around the view, and this point is on none of them. Zoomed
-					// far out it goes to a bar whose time is held; otherwise the usual spacing tells about
-					// when that is, and the engine where that is.
-					const bar = this._host.barAt(position);
-					time = view.logicalToTime(bar);
-					if (time !== time) {
-						time = times.shifted(start, shift);
-					}
-					times.estimate(time, bar);
-				}
-				let price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
-				if (price !== price && drawing.type === 'verticalLine') {
-					// Drawn without its price, which its scale cannot show.
-					price = this._startPrices[k]!;
-				}
-				if (time !== time || price !== price) {
-					// All points move or none does, or the drawing would change its shape.
-					return;
-				}
-				targets[at] = time;
-				targets[at + 1] = price;
-			}
-			for (let k = 0; k < drawing.count; k++) {
-				drawing.setPoint(k, targets[2 * k]!, targets[2 * k + 1]!);
-			}
+			this._move(this._grips, shift, dy);
 		}
-		drawing.pointsChanged();
 		this._host.invalidateOverlay();
 	}
 
-	/** Ends a press or drag: the moved drawing goes back to its layer (`commit`), or to where it was. */
+	/**
+	 * Moves drawings from where they were by `shift` bars and `dy` pixels of their price axes. When
+	 * a point has no time or price there nothing moves: all points do or none does, or the drawings
+	 * would change their shape or their places among each other.
+	 */
+	private _move(grips: readonly Grip[], shift: number, dy: number): void {
+		if (grips.every(grip => this._aim(grip, shift, dy))) {
+			for (const grip of grips) {
+				grip.land();
+			}
+		}
+	}
+
+	/** Finds the points of one drawing for `_move`. Returns false when one has no time or price. */
+	private _aim(grip: Grip, shift: number, dy: number): boolean {
+		const { drawing, targets } = grip;
+		const view = this._viewOf(drawing.priceScaleId);
+		const times = this._host.times;
+		for (let k = 0; k < drawing.count; k++) {
+			const position = grip.logical[k]! + shift;
+			const start = grip.times[k]!;
+			let time = shift === 0 ? start : times.timeAt(position, null);
+			if (time === time) {
+				times.seed(time, position);
+			} else {
+				// The chart holds only the bars around the view, and this point is on none of them. Zoomed
+				// far out it goes to a bar whose time is held; otherwise the usual spacing tells about
+				// when that is, and the engine where that is.
+				const bar = this._host.barAt(position);
+				time = view.logicalToTime(bar);
+				if (time !== time) {
+					time = times.shifted(start, shift);
+				}
+				times.estimate(time, bar);
+			}
+			let price = view.yToPrice(view.priceToY(grip.prices[k]!) + dy);
+			if (price !== price && drawing.type === 'verticalLine') {
+				// Drawn without its price, which its scale cannot show.
+				price = grip.prices[k]!;
+			}
+			if (time !== time || price !== price) {
+				return false;
+			}
+			targets[2 * k] = time;
+			targets[2 * k + 1] = price;
+		}
+		return true;
+	}
+
+	/** Ends a press or drag: the moved drawings go back to their layer (`commit`), or to where they were. */
 	private _endDrag(commit: boolean): void {
-		const drawing = this._pressedDrawing;
 		const state = this._state;
-		this._pressedDrawing = null;
 		if (state !== DRAGGING && state !== PRESSED) {
 			return;
 		}
+		const grips = this._grips;
 		this._state = IDLE;
-		if (drawing === null || state === PRESSED) {
+		this._clicked = null;
+		if (state === DRAGGING) {
+			this._showDragged(true);
+		}
+		this._grips = [];
+		this._pressedDrawing = null;
+		if (state === PRESSED) {
 			return;
 		}
 		if (!commit) {
-			for (let k = 0; k < drawing.count; k++) {
-				drawing.setPoint(k, this._startTimes[k]!, this._startPrices[k]!);
+			for (const grip of grips) {
+				grip.putBack();
 			}
-			drawing.pointsChanged();
+			this._endEdit(true);
+			return;
+		}
+		this._history.begin();
+		for (const grip of grips) {
+			this._history.touch(grip.drawing, { ...this._snapshot(grip.drawing)!, points: grip.points() });
 		}
 		this._endEdit(true);
-		if (commit) {
-			this._emit('changed', drawing);
+		for (const { drawing } of grips) {
+			// Not one that the handler for another has removed.
+			if (drawing.alive) {
+				this._emit('changed', drawing);
+			}
 		}
+		this._history.end();
 	}
 }

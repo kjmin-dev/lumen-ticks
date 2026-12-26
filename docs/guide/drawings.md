@@ -15,7 +15,7 @@ const zone = drawings.add({
 	],
 	options: { fillColor: 'rgba(38, 166, 154, 0.15)', locked: true },
 });
-zone.applyOptions({ text: 'Supply' });
+zone.applyOptions({ color: '#26a69a' });
 zone.bringToFront();
 
 drawings.subscribe('changed', drawing => save(drawing.toJSON()));
@@ -54,7 +54,107 @@ Delete and Backspace remove the selected drawing (the chart takes keys once clic
 crosshair in `magnet` mode, points snap to the nearest open, high, low or close of their bar among
 the series on the drawing's scale (closes only in `nearest` mode). Touch reaches
 lines from further away than a mouse. Events: `created` (also for `add`), `changed` (API changes,
-and once at the end of a drag), `removed`, `selected` and `hovered`.
+and once at the end of a drag), `removed`, `selected`, `selection`,
+`hovered` and `doubleClicked`.
+
+## Selecting several
+
+A click with Shift held adds a drawing to those selected, or takes it out. Dragging the body of one of
+them moves them all by the same bars and pixels, Delete removes them, Ctrl+C copies them, and each is
+one step to undo. Dragging a handle moves that point alone. Locked drawings among them stay where they
+are. A click without Shift selects one drawing again.
+
+```ts
+drawings.select([zone, 'line-1']); // instead of what was selected
+drawings.selection(); // all of them, in the order they were selected
+drawings.subscribe('selection', list => showToolbar(list));
+```
+
+`selected()` and the `selected` event are about one drawing as before: of several, the one selected
+last.
+
+## Undo and redo
+
+```ts
+undoButton.onclick = () => drawings.undo();
+redoButton.onclick = () => drawings.redo();
+for (const event of ['created', 'changed', 'removed'] as const) {
+	drawings.subscribe(event, () => {
+		undoButton.disabled = !drawings.canUndo();
+		redoButton.disabled = !drawings.canRedo();
+	});
+}
+
+// Several changes in one step, and changes that are not the user's to undo.
+drawings.batch(() => {
+	zone.applyOptions({ color: '#ef5350' });
+	zone.bringToFront();
+});
+drawings.batch(() => saved.forEach(state => drawings.add(state)), { undoable: false });
+```
+
+Adding, removing, clearing, moving, styling and ordering drawings can be undone, whether done with
+the pointer, the keyboard or the API: `undo()` and `redo()`, or Ctrl+Z (Cmd+Z) and Shift+Ctrl+Z or
+Ctrl+Y while the chart has the focus. A drag is one step from press to release, and so are `clear`
+and a `batch`. What handlers of `created`, `changed` and `removed` do to drawings belongs to the
+step of the event. During a drag or while a drawing is being placed, `undo` drops that instead.
+
+- An undo sends the events of the changes it makes (`removed` for a drawing whose adding is undone). A
+  drawing that comes back is the same object, in its old place among the others.
+  What handlers do to drawings during an undo or redo is not recorded, so a handler of `created` that
+  adds a second drawing adds another on a redo.
+- Changes in a `batch` with `undoable: false` stay when an earlier step is undone. Use it for drawings
+  loaded one by one and for those that follow the market, or they fill the history.
+- The last 100 steps are kept, without the selection. They are no part of a saved state, and restoring
+  drawings with `chart.restoreState` starts over.
+
+## Editing text in place
+
+The library has no text editor, but tells when to open one and where. `doubleClicked` comes for a double
+click on a drawing, locked or not, but not for the clicks that place a new one. `drawing.textBox()` is where
+its text is, in CSS pixels from the top left corner of the chart, or where it would be if it has none:
+
+```ts
+drawings.subscribe('doubleClicked', drawing => {
+	const box = drawing.textBox();
+	if (box === null || drawing.options().locked) return;
+	const { text, fontSize, textColor } = drawing.options();
+	const input = document.createElement('textarea');
+	input.value = text;
+	Object.assign(input.style, {
+		position: 'absolute',
+		left: `${box.left}px`,
+		top: `${box.top}px`,
+		width: `${box.width + 80}px`,
+		height: `${box.height}px`,
+		font: `${fontSize}px/1.25 sans-serif`,
+		color: textColor,
+	});
+	container.append(input); // the chart's container, with `position: relative`
+	input.focus();
+	input.onblur = () => {
+		if (input.value !== text) drawing.applyOptions({ text: input.value });
+		input.remove();
+	};
+});
+```
+
+- The box is as of the last frame, without padding around the text, and lines are 1.25 times the
+  `fontSize` high. `align` is the side that stays when the text gets longer: the right one for a
+  horizontal line.
+- It is null while the drawing is out of view, and for rectangles, channels and Fibonacci retracements,
+  which do not show a text.
+- When the chart is panned or zoomed the text moves: read the box again, or close the input.
+
+## Copies
+
+`drawings.duplicate(drawing)` adds a copy, with an id of its own and everything else as in the
+original, on top of the others and about 20 pixels beside it (whole bars across), towards the middle
+of the pane. Ctrl+C (Cmd+C) copies the selected drawings and Ctrl+V pastes them, further away each time, also
+into another chart of the page. They do not touch the clipboard of the system, and without a selected
+drawing or something to paste the browser gets the key.
+
+## Drawings and autoscale
 
 By default the price scale fits the series and a drawing above or below them is out of view. With
 `autoscale: true` the autoscale of its price scale keeps the drawing in view while the time span of
@@ -77,6 +177,8 @@ zone.applyOptions({ autoscale: true });
   drawings that opted in, which looks at the time span first: about 2 µs for 1,000 of them (see
   [docs/benchmarks/stage-4-follow-ups.md](../benchmarks/stage-4-follow-ups.md)). Hovering computes
   no range.
+
+## Points and layers
 
 Points are stored as times, not bar indexes, so a drawing stays where it was through prepends,
 bars removed and a new resolution: a time between two bars sits between them, a time past the last
