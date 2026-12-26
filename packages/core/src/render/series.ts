@@ -1,3 +1,5 @@
+import type { HistogramOptions } from '../options.js';
+import type { Series } from '../series.js';
 import type { SeriesView } from '../views/series-view.js';
 import { NO_DASH } from './chrome.js';
 
@@ -172,6 +174,144 @@ export function drawCandles(
 			rects(ctx, view, direction, top, bottom, bodyHalf, body, 0, from, to);
 		}
 	}
+}
+
+/**
+ * Draws bars from projected items: a stem from the high to the low, `line` device pixels wide, with
+ * a tick to the left at the open and one to the right at the close, out to the width of a candle's
+ * `body`. Where that leaves no room for ticks, the stem stands alone. No pixel is colored twice.
+ */
+export function drawBars(
+	ctx: CanvasRenderingContext2D,
+	view: SeriesView,
+	body: number,
+	line: number,
+	upColor: string,
+	downColor: string,
+	openVisible: boolean,
+	from = 0,
+	to = view.count,
+): void {
+	const { x, up, yOpen, yHigh, yLow, yClose } = view;
+	const half = line >> 1;
+	const reach = (body >> 1) - half;
+	for (let direction = 1; direction >= 0; direction--) {
+		ctx.fillStyle = direction === 1 ? upColor : downColor;
+		rects(ctx, view, direction, yHigh, yLow, half, line, 0, from, to);
+		if (reach <= 0) {
+			continue;
+		}
+		for (let k = from; k < to; k++) {
+			if (up[k] !== direction || yHigh[k] !== yHigh[k]) {
+				continue;
+			}
+			const left = x[k]! - half;
+			// Within the stem where it is long enough, so a tick at the high does not stick out.
+			const last = Math.max(yHigh[k]!, yLow[k]! - line + 1);
+			if (openVisible) {
+				ctx.fillRect(left - reach, Math.min(last, Math.max(yHigh[k]!, yOpen[k]! - half)), reach, line);
+			}
+			ctx.fillRect(left + line, Math.min(last, Math.max(yHigh[k]!, yClose[k]! - half)), reach, line);
+		}
+	}
+}
+
+/**
+ * The series that colors a histogram (`HistogramOptions.directionOf`): a series of whole bars with
+ * that id, or null.
+ */
+export function directionSeries(series: Series, all: readonly Series[]): Series | null {
+	const id = (series.seriesOptions as HistogramOptions).directionOf;
+	if (id === '') {
+		return null;
+	}
+	return all.find(entry => !entry.derived && entry.id === id && entry.kind === 'ohlcv') ?? null;
+}
+
+/**
+ * Draws histogram bars that take their color from the direction of another series' bars: `up` has 1
+ * where that one closed at or above its open, for the same items. A bar spans from the base to its
+ * value, on either side.
+ */
+export function drawDirectedHistogram(
+	ctx: CanvasRenderingContext2D,
+	view: SeriesView,
+	up: Uint8Array,
+	base: number,
+	width: number,
+	upColor: string,
+	downColor: string,
+	from = 0,
+	to = view.count,
+): void {
+	const { x, yHigh, yLow } = view;
+	const half = width >> 1;
+	for (let direction = 1; direction >= 0; direction--) {
+		ctx.fillStyle = direction === 1 ? upColor : downColor;
+		for (let k = from; k < to; k++) {
+			if (up[k] !== direction) {
+				continue;
+			}
+			const top = Math.min(yHigh[k]!, base);
+			const bottom = Math.max(yLow[k]!, base);
+			// NaN, an item without a value, fails the test.
+			if (bottom > top) {
+				ctx.fillRect(x[k]! - half, top, width, bottom - top);
+			}
+		}
+	}
+}
+
+/**
+ * Fills between a line and the row `base`, one shape per piece of the line between gaps. `edge` is
+ * the side of a merged pixel column the shape follows: the rows of its highest values for an area
+ * below the line, of its lowest for one above, so the area reaches the whole line drawn over it.
+ *
+ * Always the whole area, also when a frame redraws a few columns through a clip: a shape cut to the
+ * items near them is rasterized with other rounding (a step of a color value in a few pixels), and
+ * the path is a point per item, which costs little next to filling it.
+ */
+export function fillArea(
+	ctx: CanvasRenderingContext2D,
+	view: SeriesView,
+	edge: Float32Array,
+	base: number,
+	fill: string | CanvasGradient,
+	step: boolean,
+): void {
+	const { x, yClose, count } = view;
+	const shift = view.merged ? 0.5 : 0;
+	let drawing = false;
+	let last = 0;
+	let previous = 0;
+	ctx.beginPath();
+	for (let k = 0; k < count; k++) {
+		const y = edge[k]!;
+		if (y !== y) {
+			if (drawing) {
+				ctx.lineTo(last, base);
+				ctx.closePath();
+				drawing = false;
+			}
+			continue;
+		}
+		const px = x[k]! + shift;
+		if (!drawing) {
+			ctx.moveTo(px, base);
+			drawing = true;
+		} else if (step) {
+			ctx.lineTo(px, previous);
+		}
+		ctx.lineTo(px, y);
+		last = px;
+		previous = yClose[k]!;
+	}
+	if (drawing) {
+		ctx.lineTo(last, base);
+		ctx.closePath();
+	}
+	ctx.fillStyle = fill;
+	ctx.fill();
 }
 
 /**

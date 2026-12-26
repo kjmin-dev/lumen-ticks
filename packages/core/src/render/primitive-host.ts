@@ -228,7 +228,8 @@ export class PaneViewState implements PaneView {
 /** A primitive attached to the pane, with what the chart keeps for it. */
 export class PrimitiveEntry implements PrimitiveHost {
 	public readonly primitive: PanePrimitive;
-	public readonly view: PaneViewState;
+	/** That of its price scale; a primitive of a series follows the scale of the series. */
+	public view: PaneViewState;
 	public readonly zOrder: PrimitiveZOrder;
 	public zIndex: number;
 	/** Attach order, which breaks ties of `zIndex`. */
@@ -501,6 +502,32 @@ export class PrimitiveLayers {
 		this._host.primitiveChanged(entry.zOrder);
 		this._setAutoscales(entry, primitive.autoscale !== undefined);
 		return entry;
+	}
+
+	/**
+	 * Has a primitive updated and its layer drawn in the frame that is running, without asking for
+	 * another as `PrimitiveHost.requestUpdate` does.
+	 */
+	public touch(primitive: PanePrimitive): void {
+		const entry = this._byPrimitive.get(primitive);
+		if (entry !== undefined) {
+			entry.dirty = true;
+			const layer = this.layer(entry.zOrder);
+			layer.pending = true;
+			layer.changed = true;
+		}
+	}
+
+	/** Draws a primitive with another view from the frame that is running on. */
+	public moveTo(primitive: PanePrimitive, view: PaneViewState): void {
+		const entry = this._byPrimitive.get(primitive);
+		if (entry !== undefined && entry.view !== view) {
+			entry.view = view;
+			this.touch(primitive);
+			if (entry.autoscales) {
+				this._forget(entry.rangeSlot);
+			}
+		}
 	}
 
 	public detach(primitive: PanePrimitive): boolean {

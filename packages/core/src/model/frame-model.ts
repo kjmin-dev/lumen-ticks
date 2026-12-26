@@ -189,7 +189,7 @@ export class FrameModel {
 			}
 			series.setProjection(axis.scale, ratio);
 			if (series.view.count > 0) {
-				series.view.project(series.deviceOffset, series.deviceScale, series.type !== 'line', series.deviceLog);
+				series.view.project(series.deviceOffset, series.deviceScale, !series.stroked, series.deviceLog);
 			}
 		}
 
@@ -265,6 +265,12 @@ export class FrameModel {
 		let high = view.max;
 		if (!(low <= high)) {
 			return;
+		}
+		for (const { current } of series.lines) {
+			if (current.autoscale) {
+				low = Math.min(low, current.price);
+				high = Math.max(high, current.price);
+			}
 		}
 		const scale = axis.scale;
 		const mode = scale.mode;

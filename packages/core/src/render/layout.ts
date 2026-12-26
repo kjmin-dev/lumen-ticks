@@ -70,7 +70,7 @@ export class ChartLayout {
 		this.root.style.position = 'relative';
 		this.root.style.overflow = 'hidden';
 		this.pane = new Layer(doc, true);
-		this.mainAxis = axisLayer(doc);
+		this.mainAxis = new Layer(doc, true);
 		this.timeAxis = new Layer(doc, true);
 		this.overlay = new Layer(doc, false);
 		this.overlay.canvas.style.pointerEvents = 'none';
@@ -88,7 +88,7 @@ export class ChartLayout {
 		if (this._destroyed) {
 			return null;
 		}
-		const layer = axisLayer(this.root.ownerDocument);
+		const layer = new Layer(this.root.ownerDocument, true);
 		this.root.insertBefore(layer.canvas, this.overlay.canvas);
 		this.dirty = true;
 		return layer;
@@ -247,6 +247,45 @@ export class ChartLayout {
 	}
 
 	/**
+	 * Every canvas of the chart on one, in device pixels; `drawings` is the layer between the series
+	 * and the axes, if there is one.
+	 */
+	public compose(drawings: Layer | null): HTMLCanvasElement {
+		const canvas = this.root.ownerDocument.createElement('canvas');
+		canvas.width = Math.max(1, Math.round(this.width * this.pixelRatio));
+		canvas.height = Math.max(1, Math.round(this.height * this.pixelRatio));
+		const ctx = canvas.getContext('2d');
+		if (ctx === null) {
+			return canvas;
+		}
+		ctx.fillStyle = this._settings.options.layout.background;
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+		const axes = this._host.priceAxes().map(axis => (axis.settings.visible ? axis.layer : null));
+		const timeAxis = this._settings.options.timeScale.visible ? this.timeAxis : null;
+		for (const layer of [this.pane, drawings, ...axes, timeAxis, this.overlay]) {
+			if (layer !== null && layer.visible && layer.pixels > 0) {
+				ctx.drawImage(layer.canvas, layer.deviceLeft, layer.deviceTop);
+			}
+		}
+		return canvas;
+	}
+
+	/** Size of axis labels in CSS pixels. */
+	public fontSize(): number {
+		return this._settings.options.layout.fontSize;
+	}
+
+	/** Width of an axis label in CSS pixels, in the font of the last frame. */
+	public textWidth(text: string): number {
+		const ctx = this.overlay.ctx;
+		if (ctx === null || this.font === '') {
+			return text.length * this.digitWidth;
+		}
+		ctx.font = this.font;
+		return ctx.measureText(text).width / this.pixelRatio;
+	}
+
+	/**
 	 * Places the series layer and the axes with the device pixel ratio of the window. The chart places
 	 * the drawings layer next, then `placeOverlay` ends the pass.
 	 */
@@ -287,11 +326,4 @@ export class ChartLayout {
 		}
 		this.watermarkFont = `${options.watermark.fontSize * ratio}px ${fontFamily}`;
 	}
-}
-
-/** The canvas of a price axis; dragging it scales the axis. */
-function axisLayer(doc: Document): Layer {
-	const layer = new Layer(doc, true);
-	layer.canvas.style.cursor = 'ns-resize';
-	return layer;
 }

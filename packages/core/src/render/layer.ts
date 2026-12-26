@@ -7,6 +7,9 @@ export class Layer {
 	/** Bitmap size in device pixels. */
 	public width = 0;
 	public height = 0;
+	/** Its place in the chart, in device pixels. */
+	public deviceLeft = 0;
+	public deviceTop = 0;
 	private _left = -1;
 	private _top = -1;
 	private _cssWidth = -1;
@@ -33,8 +36,9 @@ export class Layer {
 	 */
 	public place(left: number, top: number, width: number, height: number, pixelRatio: number): boolean {
 		const style = this.canvas.style;
-		const deviceLeft = Math.round(left * pixelRatio);
-		const deviceTop = Math.round(top * pixelRatio);
+		this.deviceLeft = Math.round(left * pixelRatio);
+		this.deviceTop = Math.round(top * pixelRatio);
+		const { deviceLeft, deviceTop } = this;
 		const bitmapWidth = Math.max(1, Math.round((left + width) * pixelRatio) - deviceLeft);
 		const bitmapHeight = Math.max(1, Math.round((top + height) * pixelRatio) - deviceTop);
 		left = deviceLeft / pixelRatio;

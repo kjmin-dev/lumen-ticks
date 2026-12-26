@@ -194,12 +194,13 @@ export class StateIo {
 				next[key] = current[key];
 			}
 		}
-		const { tickMarkFormatter, timeFormatter } = this._settings.input.localization ?? {};
-		if (tickMarkFormatter !== undefined || timeFormatter !== undefined) {
+		const { tickMarkFormatter, timeFormatter, priceFormatter } = this._settings.input.localization ?? {};
+		if (tickMarkFormatter !== undefined || timeFormatter !== undefined || priceFormatter !== undefined) {
 			next.localization = {
 				...(next.localization as object | undefined),
 				...(tickMarkFormatter !== undefined && { tickMarkFormatter }),
 				...(timeFormatter !== undefined && { timeFormatter }),
+				...(priceFormatter !== undefined && { priceFormatter }),
 			};
 		}
 		return next as DeepPartial<ChartOptions>;

@@ -89,6 +89,27 @@ const GUIDES: readonly GuideEntry[] = [
 		},
 	},
 	{
+		slug: 'series-types',
+		description:
+			'Candlestick, bar, line, area, baseline and histogram series, and a volume colored by the direction of its bars.',
+	},
+	{
+		slug: 'price-formats',
+		description: 'Thousands separators, compact volumes, locales and a price formatter of your own.',
+	},
+	{
+		slug: 'markers',
+		description: 'Trades and events as markers on the bars, and orders or alerts as lines at a price.',
+	},
+	{
+		slug: 'interaction',
+		description: 'Which pointer, wheel and touch gestures the chart takes, and which it leaves to the page.',
+	},
+	{
+		slug: 'screenshots',
+		description: 'The chart with its axes, drawings and labels on one canvas, for a PNG.',
+	},
+	{
 		slug: 'indicators',
 		description:
 			'Built-in indicators computed in the worker, chaining outputs, histograms and independent indicator panes.',
@@ -659,6 +680,13 @@ async function generateReference(): Promise<void> {
 			fmt(base.worker),
 			"`true`, `false`, `'dedicated'`, URL string / `URL`, `?worker` constructor, factory or `WorkerPool`",
 		],
+		[
+			'`interaction`',
+			Object.entries(base.interaction)
+				.map(([name, value]) => `\`${name}\` ${fmt(value)}`)
+				.join(', '),
+			'Gestures the chart takes; `wheel` is `zoom`, `modifier` or `page`',
+		],
 		['`memoryLimit`', fmt(base.memoryLimit), 'Target byte cap in the data engine (requires datafeed)'],
 		['`redraw`', fmt(base.redraw), "`'auto'` (partial column redraws) or `'full'`"],
 		['`markRenderer`', fmt(base.markRenderer), "`'webgl2'`, `'webgpu'`, or `'canvas2d'`"],
@@ -679,6 +707,12 @@ async function generateReference(): Promise<void> {
 			seriesOptionTable(coreOptions.DEFAULT_CANDLESTICK_OPTIONS as unknown as Record<string, unknown>),
 			'## LineOptions',
 			seriesOptionTable(coreOptions.DEFAULT_LINE_OPTIONS as unknown as Record<string, unknown>),
+			'## BarOptions',
+			seriesOptionTable(coreOptions.DEFAULT_BAR_OPTIONS as unknown as Record<string, unknown>),
+			'## AreaOptions',
+			seriesOptionTable(coreOptions.DEFAULT_AREA_OPTIONS as unknown as Record<string, unknown>),
+			'## BaselineOptions',
+			seriesOptionTable(coreOptions.DEFAULT_BASELINE_OPTIONS as unknown as Record<string, unknown>),
 			'## HistogramOptions',
 			seriesOptionTable(coreOptions.DEFAULT_HISTOGRAM_OPTIONS as unknown as Record<string, unknown>),
 			'## HeatmapOptions',

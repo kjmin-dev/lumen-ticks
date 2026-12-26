@@ -597,8 +597,8 @@ describe('chart state', () => {
 			['has series that are not a list', state => ({ ...state, series: {} }), /series must be an array/],
 			[
 				'has a series of an unknown type',
-				state => ({ ...state, series: [{ ...state.series![0]!, type: 'area' }] }),
-				/series\[0\]\.type must be one of candlestick, line, histogram/,
+				state => ({ ...state, series: [{ ...state.series![0]!, type: 'pie' }] }),
+				/series\[0\]\.type must be one of candlestick, bar, line, area, baseline, histogram/,
 			],
 			[
 				'has two series with one id',
@@ -956,6 +956,7 @@ describe('chart state', () => {
 				locale: 'en-US',
 				tickMarkFormatter,
 				timeFormatter,
+				priceFormatter: null,
 			});
 			expect(options).toMatchObject({ width: 640, height: 400, autoSize: false, worker: false, memoryLimit: 1e9 });
 			const saved = t.chart.saveState();

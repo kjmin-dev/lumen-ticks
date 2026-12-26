@@ -15,6 +15,7 @@ const CHOICES: Readonly<Record<string, readonly string[]>> = {
 	lineStyle: LINE_STYLES,
 	priceLineStyle: LINE_STYLES,
 	lineType: ['simple', 'step'],
+	priceFormat: ['plain', 'grouped', 'compact'],
 	position: ['left', 'right'],
 	horzAlign: ALIGNMENTS,
 	vertAlign: ['top', 'center', 'bottom'],

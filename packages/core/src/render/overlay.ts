@@ -5,7 +5,14 @@ import type { FrameModel } from '../model/frame-model.js';
 import { type MagnetSnap, snapToBar } from '../model/magnet.js';
 import type { TimeDisplay } from '../model/time-display.js';
 import type { TimeScale } from '../model/time-scale.js';
-import type { CandlestickOptions, HistogramOptions, LineOptions, LineStyle } from '../options.js';
+import type {
+	BarOptions,
+	BaselineOptions,
+	CandlestickOptions,
+	HistogramOptions,
+	LineOptions,
+	LineStyle,
+} from '../options.js';
 import { AXIS_PADDING, type PriceAxes, type PriceAxis } from '../price-axes.js';
 import type { Series } from '../series.js';
 import type { ChartSettings } from '../settings.js';
@@ -20,12 +27,13 @@ import {
 	deviceThickness,
 } from './chrome.js';
 import { spreadLabels } from './label-layout.js';
+import { directionSeries } from './series.js';
 import type { ChartLayout } from './layout.js';
 
 interface ValueTag {
 	y: number;
-	series: Series;
 	color: string;
+	text: string;
 }
 /** A horizontal line: a price line, or the crosshair's. `a` y, `b` left, `c` width, `d` thickness, `text` its style. */
 const ROW = 0;
@@ -37,6 +45,8 @@ const TAG = 2;
 const MARKER = 3;
 /** The crosshair's time label: `a` left, `b` top, `c` width, `d` height, `color` background, `text`. */
 const TIME = 4;
+/** The title of a price line, a box with a text like the time label. */
+const TITLE = 5;
 
 /**
  * One thing the overlay draws, with what it is drawn with and the box of device pixels it can color
@@ -702,6 +712,7 @@ export class OverlayRenderer {
 				break;
 			}
 			case TIME:
+			case TITLE:
 				drawTag(
 					ctx,
 					item.a,
@@ -801,7 +812,7 @@ export class OverlayRenderer {
 			const seriesOptions = series.seriesOptions;
 			const value = series.lastValue;
 			const axis = series.axis;
-			if (value !== value || !seriesOptions.visible || axis === null) {
+			if (!seriesOptions.visible || axis === null) {
 				continue;
 			}
 			const labelAxis = axis.settings.visible
@@ -809,6 +820,12 @@ export class OverlayRenderer {
 				: !axis.separatePane && overlayAxis?.scale.top === 0
 					? overlayAxis
 					: null;
+			if (series.lines.length > 0) {
+				this._priceLines(ctx, list, series, axis, labelAxis, paneLeft, paneWidth, tagHeight);
+			}
+			if (value !== value) {
+				continue;
+			}
 			const showLine = seriesOptions.priceLineVisible;
 			const showLabel = seriesOptions.lastValueVisible && labelAxis !== null;
 			if (!showLine && !showLabel) {
@@ -819,7 +836,7 @@ export class OverlayRenderer {
 			if (!axis.scale.contains(y / ratio)) {
 				continue;
 			}
-			const color = seriesColor(ctx, series);
+			const color = seriesColor(ctx, series, this._series);
 			if (showLine) {
 				this._row(
 					list,
@@ -832,13 +849,7 @@ export class OverlayRenderer {
 				);
 			}
 			if (showLabel && labelAxis) {
-				let group = this.tags.get(labelAxis);
-				if (!group) this.tags.set(labelAxis, (group = { items: [], count: 0 }));
-				const tag = (group.items[group.count] ??= { y, series, color });
-				tag.y = y;
-				tag.series = series;
-				tag.color = color;
-				group.count++;
+				this._valueTag(labelAxis, y, color, series.valueLabel(axis.scale, value));
 			}
 		}
 
@@ -865,19 +876,73 @@ export class OverlayRenderer {
 			spreadLabels(tops, count, tagHeight, top, bottom, tops);
 			for (let i = 0; i < count; i++) {
 				const tag = items[i]!;
-				this._tag(
-					list,
-					axis,
-					tops[i]!,
-					tagHeight,
-					tag.color,
-					tag.series.valueLabel(tag.series.axis!.scale, tag.series.lastValue),
+				this._tag(list, axis, tops[i]!, tagHeight, tag.color, tag.text);
+			}
+		}
+	}
+
+	/** Collects a value label for an axis, which `_staticItems` places once it has them all. */
+	private _valueTag(axis: PriceAxis, y: number, color: string, text: string): void {
+		let group = this.tags.get(axis);
+		if (!group) this.tags.set(axis, (group = { items: [], count: 0 }));
+		const tag = (group.items[group.count] ??= { y, color, text });
+		tag.y = y;
+		tag.color = color;
+		tag.text = text;
+		group.count++;
+	}
+
+	/** The lines the application put at prices of a series, with their labels and titles. */
+	private _priceLines(
+		ctx: CanvasRenderingContext2D,
+		list: ItemList,
+		series: Series,
+		axis: PriceAxis,
+		labelAxis: PriceAxis | null,
+		paneLeft: number,
+		paneWidth: number,
+		tagHeight: number,
+	): void {
+		const ratio = this._layout.pixelRatio;
+		const { minMove, precision, priceFormat } = series.seriesOptions;
+		for (const { current: line } of series.lines) {
+			const y = Math.round(series.deviceY(line.price));
+			// NaN (a price the scale cannot show) fails too.
+			if (!axis.scale.contains(y / ratio)) {
+				continue;
+			}
+			const color = line.color !== '' ? line.color : seriesColor(ctx, series, this._series);
+			if (line.lineVisible) {
+				this._row(list, y, paneLeft, paneWidth, color, deviceThickness(line.lineWidth, ratio), line.lineStyle);
+			}
+			if (line.title !== '') {
+				const width = Math.ceil((this._layout.textWidth(line.title) + AXIS_PADDING) * ratio);
+				const onLeft = axis.settings.position === 'left';
+				const item = list.add(TITLE);
+				item.a = onLeft ? paneLeft : paneLeft + paneWidth - width;
+				item.b = y - (tagHeight >> 1);
+				item.c = width;
+				item.d = tagHeight;
+				item.color = color;
+				item.text = line.title;
+				const margin = this._inkMargin(tagHeight);
+				item.x0 = item.a - margin;
+				item.y0 = item.b - margin;
+				item.x1 = item.a + width + margin;
+				item.y1 = item.b + tagHeight + margin;
+			}
+			if (line.axisLabelVisible && labelAxis !== null) {
+				this._valueTag(
+					labelAxis,
+					y,
+					color,
+					axis.scale.format(line.price, series.base, minMove, precision, priceFormat),
 				);
 			}
 		}
 	}
 
-	/** Lets go of the value labels of a price scale the chart removed, and the series they held. */
+	/** Lets go of the value labels of a price scale the chart removed. */
 	public forgetAxis(axis: PriceAxis): void {
 		this.tags.delete(axis);
 	}
@@ -954,7 +1019,13 @@ export class OverlayRenderer {
 				}
 				const text =
 					magnet !== null && magnet.axis === axis
-						? priceScale.format(snap.value, magnet.base, magnet.seriesOptions.minMove, magnet.seriesOptions.precision)
+						? priceScale.format(
+								snap.value,
+								magnet.base,
+								magnet.seriesOptions.minMove,
+								magnet.seriesOptions.precision,
+								magnet.seriesOptions.priceFormat,
+							)
 						: priceScale.formatValue(priceScale.yToValue(cssY));
 				this._tag(
 					list,
@@ -1030,7 +1101,7 @@ export class OverlayRenderer {
 		const ratio = this._layout.pixelRatio;
 		const background = this._settings.options.layout.background;
 		for (const series of this._series) {
-			if (series.type !== 'line' || row >= series.close.length) {
+			if (!series.stroked || row >= series.close.length) {
 				continue;
 			}
 			const line = series.seriesOptions as LineOptions;
@@ -1050,7 +1121,7 @@ export class OverlayRenderer {
 			item.c = scale.top;
 			item.d = scale.height;
 			item.e = radius;
-			item.color = line.color;
+			item.color = strokeColor(series, value);
 			item.text = background;
 			// The ring's radius, and a pixel of antialiasing.
 			const reach = radius + ratio;
@@ -1066,15 +1137,23 @@ export class OverlayRenderer {
  * Color of the latest value: the line color, or the body color of the last bar's direction. A
  * hollow body (a faint color with an outline) gives way to its outline color.
  */
-function seriesColor(ctx: CanvasRenderingContext2D, series: Series): string {
+function seriesColor(ctx: CanvasRenderingContext2D, series: Series, all: readonly Series[]): string {
 	if (series.type === 'histogram') {
 		const histogram = series.seriesOptions as HistogramOptions;
+		const direction = directionSeries(series, all);
+		if (direction !== null) {
+			return direction.lastUp || histogram.negativeColor === '' ? histogram.color : histogram.negativeColor;
+		}
 		return series.lastValue < histogram.base && histogram.negativeColor !== ''
 			? histogram.negativeColor
 			: histogram.color;
 	}
-	if (series.kind !== 'ohlcv') {
-		return (series.seriesOptions as LineOptions).color;
+	if (series.stroked) {
+		return strokeColor(series, series.lastValue);
+	}
+	if (series.type === 'bar') {
+		const bar = series.seriesOptions as BarOptions;
+		return series.lastUp ? bar.upColor : bar.downColor;
 	}
 	const candle = series.seriesOptions as CandlestickOptions;
 	const body = series.lastUp ? candle.upColor : candle.downColor;
@@ -1082,4 +1161,13 @@ function seriesColor(ctx: CanvasRenderingContext2D, series: Series): string {
 		return series.lastUp ? candle.borderUpColor : candle.borderDownColor;
 	}
 	return body;
+}
+
+/** Color of a line at a value: that of its side of the base for a baseline. */
+function strokeColor(series: Series, value: number): string {
+	if (series.type === 'baseline') {
+		const baseline = series.seriesOptions as BaselineOptions;
+		return value < baseline.baseValue ? baseline.bottomLineColor : baseline.topLineColor;
+	}
+	return (series.seriesOptions as LineOptions).color;
 }

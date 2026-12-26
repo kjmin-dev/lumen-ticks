@@ -13,7 +13,13 @@ import { INVALIDATE_LIGHT, type Invalidation } from './model/invalidation.js';
 import type { PriceScale } from './model/price-scale.js';
 import type { PanePrimitive, SeriesRenderer } from './primitives.js';
 import {
+	type AreaOptions,
+	type BarOptions,
+	type BaselineOptions,
 	type CandlestickOptions,
+	DEFAULT_AREA_OPTIONS,
+	DEFAULT_BAR_OPTIONS,
+	DEFAULT_BASELINE_OPTIONS,
 	DEFAULT_CANDLESTICK_OPTIONS,
 	DEFAULT_HISTOGRAM_OPTIONS,
 	DEFAULT_LINE_OPTIONS,
@@ -24,6 +30,8 @@ import {
 	shallowEqual,
 } from './options.js';
 import type { PriceAxis, PriceScaleApi } from './price-axes.js';
+import { PriceLine, type PriceLineApi, type PriceLineOptions } from './price-lines.js';
+import { type SeriesMarker, type SeriesMarkers, checkMarkers } from './series-markers.js';
 import { SeriesView } from './views/series-view.js';
 
 /** Bars the chart asks a datafeed for: the ones with times in `[from, to]`, which it held before. */
@@ -96,14 +104,23 @@ export interface TimeRange {
 /** What each series type takes: its options, one update, and a whole history. */
 export interface SeriesTypes {
 	candlestick: { options: CandlestickOptions; bar: OhlcBar; data: readonly OhlcBar[] | OhlcColumns };
+	bar: { options: BarOptions; bar: OhlcBar; data: readonly OhlcBar[] | OhlcColumns };
 	line: { options: LineOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
+	area: { options: AreaOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
+	baseline: { options: BaselineOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
 	histogram: { options: HistogramOptions; bar: LinePoint; data: readonly LinePoint[] | LineColumns };
 }
 
 export type SeriesType = keyof SeriesTypes;
 
 /** Options of any series type. */
-export type AnySeriesOptions = CandlestickOptions | LineOptions | HistogramOptions;
+export type AnySeriesOptions =
+	| CandlestickOptions
+	| BarOptions
+	| LineOptions
+	| AreaOptions
+	| BaselineOptions
+	| HistogramOptions;
 
 export interface SeriesApi<T extends SeriesType = SeriesType> {
 	/** Name of the series in saved state: the `id` it was added with, or the one it was given. */
@@ -154,6 +171,23 @@ export interface SeriesApi<T extends SeriesType = SeriesType> {
 	/** The price drawn at a coordinate: the inverse of `priceToCoordinate`. */
 	coordinateToPrice(y: number): number | null;
 	/**
+	 * Adds a horizontal line at a price, with a label on the price axis. A series can have any number;
+	 * they go with it, are drawn while it is visible, and are not part of saved state.
+	 */
+	createPriceLine(options: Partial<PriceLineOptions> & { price: number }): PriceLineApi;
+	/** The price lines added with `createPriceLine`, in that order. */
+	priceLines(): PriceLineApi[];
+	/**
+	 * Replaces the markers of the series: shapes above or below its bars, or at a price, with a text.
+	 * In any order of time; an empty array removes them. Throws for a marker that cannot be placed,
+	 * and then changes nothing. They are not part of saved state.
+	 */
+	setMarkers(markers: readonly SeriesMarker[]): void;
+	/** The markers of the series, by time. */
+	markers(): readonly SeriesMarker[];
+	/** The topmost marker on screen at a point of the pane, as `click` and `crosshairMove` give it, or null. */
+	markerAt(x: number, y: number): SeriesMarker | null;
+	/**
 	 * Attaches a primitive drawn on this series' price scale (see `PanePrimitive`). It is detached
 	 * with the series.
 	 */
@@ -171,6 +205,8 @@ export interface SeriesHost {
 	reloaded(series: Series, seq: number): void;
 	attachSeriesPrimitive(series: Series, primitive: PanePrimitive): void;
 	detachSeriesPrimitive(series: Series, primitive: PanePrimitive): void;
+	/** Makes what draws the markers of a series. */
+	createMarkers(series: Series): SeriesMarkers;
 	/** The price scale the series is on, following its `priceScaleId`. */
 	priceAxisOf(series: Series): PriceAxis;
 }
@@ -180,12 +216,25 @@ function sameNumber(a: number, b: number): boolean {
 	return a === b || (a !== a && b !== b);
 }
 
+const DEFAULT_OPTIONS: { readonly [T in SeriesType]: SeriesTypes[T]['options'] } = {
+	candlestick: DEFAULT_CANDLESTICK_OPTIONS,
+	bar: DEFAULT_BAR_OPTIONS,
+	line: DEFAULT_LINE_OPTIONS,
+	area: DEFAULT_AREA_OPTIONS,
+	baseline: DEFAULT_BASELINE_OPTIONS,
+	histogram: DEFAULT_HISTOGRAM_OPTIONS,
+};
+
+/** Every series type, by name. */
+export const SERIES_TYPES = Object.keys(DEFAULT_OPTIONS) as readonly SeriesType[];
+
 export function defaultSeriesOptions(type: SeriesType): AnySeriesOptions {
-	return type === 'candlestick'
-		? DEFAULT_CANDLESTICK_OPTIONS
-		: type === 'histogram'
-			? DEFAULT_HISTOGRAM_OPTIONS
-			: DEFAULT_LINE_OPTIONS;
+	return DEFAULT_OPTIONS[type];
+}
+
+/** What the data engine stores for a type: whole bars, or one value per time. */
+export function seriesKind(type: SeriesType): SeriesKind {
+	return type === 'candlestick' || type === 'bar' ? 'ohlcv' : 'line';
 }
 
 const EMPTY: Float64Array = new Float64Array(0);
@@ -193,6 +242,8 @@ const EMPTY: Float64Array = new Float64Array(0);
 export class Series implements SeriesApi {
 	public readonly type: SeriesType;
 	public readonly kind: SeriesKind;
+	/** Drawn as a line, alone or with an area, rather than as bars on whole pixels. */
+	public readonly stroked: boolean;
 	/** Name in saved state; empty for an indicator output, which its indicator names. */
 	public readonly id: string;
 	/** Id of the series in the data engine. */
@@ -226,6 +277,10 @@ export class Series implements SeriesApi {
 	public renderer: SeriesRenderer | null = null;
 	/** Primitives attached to the series, detached with it. */
 	public readonly primitives = new Set<PanePrimitive>();
+	/** Lines of `createPriceLine`. */
+	public readonly lines: PriceLine[] = [];
+	/** What draws the markers, while there are any. */
+	public markerLayer: SeriesMarkers | null = null;
 
 	/** The price scale the series was last drawn on; the chart follows `priceScaleId` changes. */
 	public axis: PriceAxis | null = null;
@@ -266,7 +321,8 @@ export class Series implements SeriesApi {
 		this.engineId = id;
 		this.id = name;
 		this.type = type;
-		this.kind = type === 'candlestick' ? 'ohlcv' : 'line';
+		this.kind = seriesKind(type);
+		this.stroked = type === 'line' || type === 'area' || type === 'baseline';
 		this.derived = derived;
 		this.seriesOptions = { ...defaultSeriesOptions(type), ...definedOnly(options) } as AnySeriesOptions;
 	}
@@ -415,7 +471,7 @@ export class Series implements SeriesApi {
 			this._labelScale = scale;
 			this._labelFormat = scale.formatVersion;
 			this._labelOptions = options;
-			this._labelText = scale.format(value, this.base, options.minMove, options.precision);
+			this._labelText = scale.format(value, this.base, options.minMove, options.precision, options.priceFormat);
 		}
 		return this._labelText;
 	}
@@ -426,6 +482,54 @@ export class Series implements SeriesApi {
 
 	public detachPrimitive(primitive: PanePrimitive): void {
 		this._host.detachSeriesPrimitive(this, primitive);
+	}
+
+	public createPriceLine(options: Partial<PriceLineOptions> & { price: number }): PriceLineApi {
+		const changed = (): void => {
+			// A line removed, or of a series removed, changes nothing.
+			if (this.lines.includes(line)) {
+				this._host.invalidate(INVALIDATE_LIGHT);
+			}
+		};
+		const line = new PriceLine(options, changed, removed => {
+			const index = this.lines.indexOf(removed);
+			if (index >= 0) {
+				this.lines.splice(index, 1);
+				this._host.invalidate(INVALIDATE_LIGHT);
+			}
+		});
+		this.lines.push(line);
+		this._host.invalidate(INVALIDATE_LIGHT);
+		return line;
+	}
+
+	public priceLines(): PriceLineApi[] {
+		return [...this.lines];
+	}
+
+	public setMarkers(markers: readonly SeriesMarker[]): void {
+		const checked = checkMarkers(markers);
+		if (checked.length === 0) {
+			if (this.markerLayer !== null) {
+				this._host.detachSeriesPrimitive(this, this.markerLayer);
+				this.markerLayer = null;
+			}
+			return;
+		}
+		if (this.markerLayer === null) {
+			this.markerLayer = this._host.createMarkers(this);
+			this._host.attachSeriesPrimitive(this, this.markerLayer);
+		}
+		this.markerLayer.set(checked);
+		this._host.invalidate(INVALIDATE_LIGHT);
+	}
+
+	public markers(): readonly SeriesMarker[] {
+		return this.markerLayer?.list ?? [];
+	}
+
+	public markerAt(x: number, y: number): SeriesMarker | null {
+		return this.seriesOptions.visible ? (this.markerLayer?.at(x, y) ?? null) : null;
 	}
 
 	public setRenderer(renderer: SeriesRenderer | null): void {
