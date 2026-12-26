@@ -236,6 +236,17 @@ describe('indicators on a chart', () => {
 		expect(added[1]![0]!.options().inputs).toEqual(['hlc3']);
 	});
 
+	it('labels the outputs of an indicator, but not those that have a value only at times', () => {
+		const series = chart.addSeries('candlestick');
+		const labeled = (name: string) =>
+			series
+				.addIndicator(name)
+				.outputs()
+				.map(output => output.options().lastValueVisible);
+		expect(labeled('macd')).toEqual([true, true, true]);
+		expect(labeled('supertrend')).toEqual([false, false]);
+	});
+
 	it('refuses unknown indicators, parameters out of bounds and inputs that read later indicators', () => {
 		const series = chart.addSeries('candlestick');
 		expect(() => series.addIndicator('nope')).toThrow(/Unknown indicator/);

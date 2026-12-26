@@ -744,3 +744,71 @@ export function adxKernel(
 		buffer[5 * stride + r] = minus;
 	}
 }
+
+/**
+ * Supertrend: a stop `multiplier` average true ranges from the middle of the bar, which only moves
+ * with the trend and changes sides when a bar closes beyond it. Inputs: high, low, close. Outputs:
+ * up (the stop below the price in a rising trend) and down (the one above it in a falling trend);
+ * the other one is missing. Params: period of the average true range (Wilder's), multiplier.
+ *
+ * Both bands are followed all the time: one moves toward the price, and away from it only after a
+ * bar closed beyond it. The first bar with an average true range counts as falling. Cumulative;
+ * reads the previous close. State: average true range, lower band, upper band, side (1 rising, -1
+ * falling, 0 before the first), close of the last bar there was.
+ */
+export function supertrendKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const multiplier = params[1]!;
+	const stride = buffer.length / 5;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[r]!;
+		const low = buffer[stride + r]!;
+		const close = buffer[2 * stride + r]!;
+		const all = high + low + close;
+		let up = NaN;
+		let down = NaN;
+		if (all - all === 0) {
+			const range = wilderStep(state, 0, trueRange(high, low, buffer[2 * stride + r - 1]!), period);
+			if (range === range) {
+				const middle = (high + low) / 2;
+				let lower = middle - multiplier * range;
+				let upper = middle + multiplier * range;
+				let side = state[5]!;
+				if (side === 0) {
+					side = -1;
+				} else {
+					const before = state[6]!;
+					if (lower < state[3]! && before >= state[3]!) {
+						lower = state[3]!;
+					}
+					if (upper > state[4]! && before <= state[4]!) {
+						upper = state[4]!;
+					}
+					if (side < 0 && close > upper) {
+						side = 1;
+					} else if (side > 0 && close < lower) {
+						side = -1;
+					}
+				}
+				state[3] = lower;
+				state[4] = upper;
+				state[5] = side;
+				if (side > 0) {
+					up = lower;
+				} else {
+					down = upper;
+				}
+			}
+			state[6] = close;
+		}
+		buffer[3 * stride + r] = up;
+		buffer[4 * stride + r] = down;
+	}
+}

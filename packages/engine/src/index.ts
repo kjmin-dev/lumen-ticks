@@ -48,6 +48,7 @@ export {
 	rsi,
 	sma,
 	stochastic,
+	supertrend,
 	vwap,
 	wma,
 } from './indicators/builtins.js';

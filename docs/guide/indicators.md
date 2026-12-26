@@ -56,6 +56,7 @@ the same bits as a full computation.
 | `obv`        | `close`, `volume`                        |                                        | `value`                       |
 | `cci`        | `hlc3`                                   | `period` 20                            | `value`                       |
 | `adx`        | `high`, `low`, `close`                   | `period` 14, `smoothing` 14            | `adx`, `plusDi`, `minusDi`    |
+| `supertrend` | `high`, `low`, `close`                   | `period` 10, `multiplier` 3            | `up`, `down`                  |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -82,6 +83,11 @@ absolute deviation of the window. It has no value where the window is flat.
 **ADX** smooths the directional movements and the true range over `period` bars and their index over
 `smoothing`, all as Wilder did, with each average starting from the simple one. A bar after a gap has
 nothing to move from and is left out.
+
+**Supertrend** is a stop `multiplier` average true ranges (Wilder's, over `period` bars) from the middle
+of the bar. It only moves with the trend, and changes sides when a bar closes beyond it. `up` has a
+value in a rising trend and `down` in a falling one, so each keeps its color; their last values are not
+labeled on the axis, since one of them is always an old one. The first bar counts as falling.
 
 ## Histograms of your own data
 

@@ -44,6 +44,11 @@ export interface IndicatorOutputInfo {
 	style?: 'line' | 'histogram';
 	/** Default color (any CSS color). */
 	color?: string;
+	/**
+	 * Whether the chart labels the latest value on the price axis by default (it does unless this is
+	 * false). An output that has a value only at times would keep the label of an old one.
+	 */
+	lastValueVisible?: boolean;
 }
 
 /** What the main thread needs to know about an indicator: plain data, so it can cross to a worker and back. */

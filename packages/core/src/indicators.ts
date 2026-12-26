@@ -121,10 +121,11 @@ export function outputSeriesDefaults(info: IndicatorInfo, output: number): LineO
 /** Defaults of the options of an output, from its definition. */
 function outputDefaults(info: IndicatorInfo['outputs'][number]): Partial<AnySeriesOptions> {
 	const color = info.color ?? '#2962ff';
+	const lastValueVisible = info.lastValueVisible !== false;
 	if (info.style === 'histogram') {
-		return { color, negativeColor: '#ef5350', priceLineVisible: false };
+		return { color, negativeColor: '#ef5350', priceLineVisible: false, lastValueVisible };
 	}
-	return { color, lineWidth: 1.5, priceLineVisible: false, crosshairMarkerVisible: false };
+	return { color, lineWidth: 1.5, priceLineVisible: false, crosshairMarkerVisible: false, lastValueVisible };
 }
 
 /** Definitions the chart knows, by name: the built-ins, then those registered from plugin modules. */

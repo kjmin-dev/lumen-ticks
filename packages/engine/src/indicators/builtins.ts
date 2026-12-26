@@ -12,6 +12,7 @@ import {
 	rsiKernel,
 	smaKernel,
 	stochasticKernel,
+	supertrendKernel,
 	vwapKernel,
 	wmaKernel,
 } from './kernels.js';
@@ -218,6 +219,20 @@ export const adx: IndicatorDefinition = {
 	warmup: params => params[0]! + params[1]! - 1,
 };
 
+export const supertrend: IndicatorDefinition = {
+	name: 'supertrend',
+	inputs: ['high', 'low', 'close'],
+	outputs: [
+		{ name: 'up', color: '#26a69a', lastValueVisible: false },
+		{ name: 'down', color: '#ef5350', lastValueVisible: false },
+	],
+	params: [period(10), { name: 'multiplier', default: 3, min: 0, max: 1000 }],
+	kernel: supertrendKernel,
+	stateSize: constant(7),
+	lookback: constant(1),
+	warmup: window(0),
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -234,4 +249,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	obv,
 	cci,
 	adx,
+	supertrend,
 ];

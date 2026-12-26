@@ -16,6 +16,7 @@ import {
 	rsi,
 	sma,
 	stochastic,
+	supertrend,
 	vwap,
 	wma,
 } from '@lumen-ticks/engine';
@@ -276,6 +277,33 @@ function adxRef(h: number[], l: number[], c: number[], n: number, smoothing: num
 	});
 }
 
+/** The bands and the side bar by bar, from the average true range of `atrRef`: `[up, down]`. */
+function supertrendRef(h: number[], l: number[], c: number[], n: number, factor: number): number[][] {
+	const range = atrRef(h, l, c, n);
+	const up = h.map(() => NaN);
+	const down = h.map(() => NaN);
+	let last: { lower: number; upper: number; rising: boolean } | null = null;
+	let before = NaN;
+	for (let i = 0; i < h.length; i++) {
+		if (isNaN(h[i]! + l[i]! + c[i]!)) {
+			continue;
+		}
+		if (!isNaN(range[i]!)) {
+			let lower = (h[i]! + l[i]!) / 2 - factor * range[i]!;
+			let upper = (h[i]! + l[i]!) / 2 + factor * range[i]!;
+			if (last !== null) {
+				lower = before < last.lower ? lower : Math.max(lower, last.lower);
+				upper = before > last.upper ? upper : Math.min(upper, last.upper);
+			}
+			const rising: boolean = last !== null && (last.rising ? !(c[i]! < lower) : c[i]! > upper);
+			(rising ? up : down)[i] = rising ? lower : upper;
+			last = { lower, upper, rising };
+		}
+		before = c[i]!;
+	}
+	return [up, down];
+}
+
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
 
 interface Bars {
@@ -452,6 +480,27 @@ describe('indicator kernels against brute force', () => {
 				// Bars that do not move at all.
 				const flat = Array.from({ length: 40 }, () => 5);
 				expect(run(adx, {}, [flat, flat, flat], first).map(output => output[39])).toEqual([0, 0, 0]);
+			});
+
+			it('supertrend', () => {
+				for (const [period, multiplier] of [
+					[10, 3],
+					[5, 1],
+				] as const) {
+					const outputs = run(supertrend, { period, multiplier }, [data.h, data.l, data.c], first);
+					const expected = supertrendRef(data.h, data.l, data.c, period, multiplier);
+					expect(mismatch(outputs[0]!, expected[0]!, 1e-9)).toBeNull();
+					expect(mismatch(outputs[1]!, expected[1]!, 1e-9)).toBeNull();
+					// Both sides occur, one at a time.
+					expect(outputs.every(output => output.some(value => value === value))).toBe(true);
+					expect(outputs[0]!.some((value, i) => value === value && outputs[1]![i] === outputs[1]![i])).toBe(false);
+				}
+				// From the first average true range on there is always one, and the first is the upper.
+				const clean = bars(100, 3, 0);
+				const [up, down] = run(supertrend, {}, [clean.h, clean.l, clean.c], first);
+				const stops = Array.from(up!, (value, i) => (value === value ? value : down![i]!));
+				expect(stops.map(isNaN)).toEqual(stops.map((_, i) => i < 9));
+				expect([up![9], down![9]]).toEqual([NaN, stops[9]]);
 			});
 		});
 	}
