@@ -420,6 +420,35 @@ describe('indicator engine', () => {
 		expect(checkLevel(core, model, added, 3)).toBeNull();
 	});
 
+	it('covers what two prepends changed in its input when the second comes before it was recomputed', () => {
+		const { core, model, added } = loaded(3 * CHUNK_ROWS, [
+			{ definition: definition('sma'), values: { period: 60 }, inputs: ['close'] },
+			{ definition: definition('sma'), values: { period: 5 }, inputs: [0] },
+			{ definition: definition('ema'), values: { period: 5 }, inputs: [0] },
+		]);
+		const prepend = (count: number, seed: number): void => {
+			const data = candles(count, seed, model.columns[0]![0]! - count * MIN);
+			model.prepend(data, count);
+			run(core, { type: 'prepend', series: MAIN, count, data: data.slice() });
+		};
+		// The first bar right before a chunk boundary: the warm-up of the input reaches past it.
+		prepend(10, 31);
+		drain(core);
+		prepend(CHUNK_ROWS + 800, 32);
+		// The input is recomputed, and its readers are not yet.
+		let computing = added.length;
+		while (computing === added.length) {
+			core.backgroundStep();
+			computing = core.takeNotice()?.computing ?? computing;
+		}
+		expect(computing).toBe(added.length - 1);
+		// This prepend changes the input only far in front of where the first one did.
+		prepend(500, 33);
+		drain(core);
+		expect(checkRaw(core, model, added)).toBeNull();
+		expect(checkLevel(core, model, added, 1)).toBeNull();
+	});
+
 	it('recomputes only near a prepend what does not depend on older rows', async () => {
 		const core = new EngineCore();
 		run(core, { type: 'add', series: MAIN, kind: 'ohlcv' });

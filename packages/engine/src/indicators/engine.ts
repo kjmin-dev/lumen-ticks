@@ -50,7 +50,11 @@ interface Job {
 	 * the new history reaches them.
 	 */
 	full: boolean;
-	/** First row of the live values before the prepends the job follows. */
+	/**
+	 * First row whose inputs are as they were when the live values were computed: the first row before
+	 * the prepends the job follows, or the row up to which a recomputation of an input changed it
+	 * since, if that is later (see `_inputChanged`).
+	 */
 	oldFirst: number;
 	/**
 	 * Decided when the job starts. Rows `[first, to)` are recomputed, where `first` is the first row
@@ -91,8 +95,6 @@ interface Instance {
 	job: Job | null;
 	/** First row whose values changed in the tick batch being applied. */
 	changed: number;
-	/** First row from which the last recomputation left the values unchanged (Infinity: none). */
-	unchangedFrom: number;
 	/**
 	 * A recomputation was given up: the live values belong to older inputs or parameters, so the
 	 * next one cannot keep any of them.
@@ -338,7 +340,6 @@ export class IndicatorEngine {
 				runner: null,
 				job: null,
 				changed: Infinity,
-				unchangedFrom: Infinity,
 				outdated: false,
 				read: (input, from, to, out, offset) => this._readInput(created, input, from, to, out, offset),
 			};
@@ -452,7 +453,7 @@ export class IndicatorEngine {
 				instance.job = null;
 				instance.outdated = true;
 				// Readers cannot assume these values settled anywhere.
-				instance.unchangedFrom = Infinity;
+				this._inputChanged(instance, Infinity);
 			}
 		}
 	}
@@ -726,8 +727,7 @@ export class IndicatorEngine {
 
 	/**
 	 * Decides, as a job starts (the jobs of its inputs are done), what it recomputes: see `Job.to` and
-	 * `Job.converge`. Its inputs are unchanged from the old first row on, or from where the indicators
-	 * it reads stopped changing, whichever is later.
+	 * `Job.converge`.
 	 */
 	private _plan(instance: Instance, job: Job): void {
 		job.to = Infinity;
@@ -735,15 +735,7 @@ export class IndicatorEngine {
 		if (job.full || instance.store === null || instance.runner === null) {
 			return;
 		}
-		let unchanged = job.oldFirst;
-		for (const source of instance.sources) {
-			if (source !== null && source.unchangedFrom > unchanged) {
-				unchanged = source.unchangedFrom;
-			}
-		}
-		if (unchanged === Infinity) {
-			return;
-		}
+		const unchanged = job.oldFirst;
 		if (instance.definition.windowed === true) {
 			const to = chunkCeil(unchanged + instance.definition.lookback(instance.params));
 			// Near the end of the data, splicing would reach the tail: recompute everything instead.
@@ -881,9 +873,28 @@ export class IndicatorEngine {
 		instance.runner = runner;
 		instance.job = null;
 		instance.outdated = false;
-		instance.unchangedFrom = Infinity;
+		this._inputChanged(instance, Infinity);
 		this._swapped = true;
 		this._fresh.add(instance);
+	}
+
+	/**
+	 * A recomputation changed the values of `instance` before row `to`: the recomputations of its
+	 * readers, which wait for it, have to cover those rows too. It is noted with each of them and not
+	 * with `instance`, whose next recomputation may stop at an earlier row before they start.
+	 */
+	private _inputChanged(instance: Instance, to: number): void {
+		for (const reader of this._instances) {
+			const job = reader.job;
+			if (job === null || !reader.sources.includes(instance)) {
+				continue;
+			}
+			if (to === Infinity) {
+				job.full = true;
+			} else if (job.oldFirst < to) {
+				job.oldFirst = to;
+			}
+		}
 	}
 
 	/** Splices the rows `[first, to)` of a recomputation into the live values, whose rows from `to` on stay. */
@@ -899,7 +910,7 @@ export class IndicatorEngine {
 		this._ensureLevels(instance.pyramid, store);
 		this._refreshLevels(instance.pyramid, store, first, to);
 		instance.job = null;
-		instance.unchangedFrom = to;
+		this._inputChanged(instance, to);
 		this._swapped = true;
 		this._fresh.add(instance);
 	}
