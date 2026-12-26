@@ -125,3 +125,4 @@ ones, in that form and checks that each still holds what it held; GitHub shows t
 - [live-demos.md](live-demos.md): the demos of the documentation site under real mouse input (`benchmarks/runner/demos.mjs`): charts resized by the text beside them, synced charts that followed a drag half way, a layout in every frame; and cheaper ways to draw merged lines that were left alone.
 - [demo-start.md](demo-start.md): how soon a page of the documentation shows the chart of its demo (`benchmarks/runner/demo-start.mjs`): a script per demo, files asked for in the first line of the page, and the engine for pages without workers in a file of its own.
 - [The code of the GPU renderers, loaded on demand](mark-renderer-on-demand.md): 95.4 instead of 106.0 KB before the first frame.
+- [clipped-dashes.md](clipped-dashes.md): dashed lines of drawings that start far before the view are laid out in the pane only; five parallel channels 200,000 bars back held a pan at 9 frames a second.

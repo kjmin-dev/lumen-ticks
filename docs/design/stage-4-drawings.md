@@ -29,6 +29,10 @@ The measurements are in [docs/benchmarks/stage-4-drawings.md](../benchmarks/stag
   when it asked for it; a frame that redraws its layer for another reason reuses its geometry. The
   view is the mapping of the last model update, the one on screen, also for presses handled before
   the frame draws.
+- **Dashes are laid out in the pane only.** A browser lays dashes out along the whole of a path, so a
+  dashed line starts next to the pane, a whole number of dash periods after its first point: the
+  dashes stay in place on the line while the chart scrolls, and a line from far back costs no more
+  than another ([measured](../benchmarks/clipped-dashes.md)).
 - **Canvas budget.** The page counts the device pixels of every chart's canvases against a budget
   (48M pixels, about 192 MB, by default; `setCanvasBudget`). A chart whose drawings layer would
   exceed it draws its drawings into the series layer instead. Section 6 had them merge with the

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Drawing, type DrawingOwner } from '../src/drawings/drawing';
 import { clipLine, segmentDistance2 } from '../src/drawings/geometry';
 import type { DrawingType } from '../src/drawings/types';
+import { recorder } from './drawing-helpers';
 
 /**
  * A pane 400 by 300 CSS pixels with bar `i` at x = 10 i (bars 0 to 40 in view) and price p at
@@ -63,6 +64,18 @@ const make = () =>
 		[10, 40],
 		[30, 80],
 	]).d;
+
+/** A pane scrolled by `x` pixels, bars 10 pixels apart. */
+const scrolled = (x: number): PaneView =>
+	view({
+		from: x / 10,
+		to: x / 10 + 40,
+		logicalToX: logical => logical * 10 - x,
+		xToLogical: at => (at + x) / 10,
+	});
+
+/** How far `value` is from a whole number of `period`s. */
+const off = (value: number, period: number): number => Math.abs(value - Math.round(value / period) * period);
 
 describe('drawing geometry and hit tests', () => {
 	it('clips lines, rays and extended lines to the pane', () => {
@@ -347,5 +360,133 @@ describe('drawing geometry and hit tests', () => {
 			{ locked: true },
 		);
 		expect(d.hitTest(...xy(5, 50), 4)).toBe(HIT_BODY);
+	});
+
+	describe('dashes', () => {
+		const PANE = { width: 400, height: 300 };
+		const RATIO = 2;
+		/** Dash and gap of a line `width` device pixels wide. */
+		const PERIOD = { dashed: 6, dotted: 3 };
+
+		/** The straight pieces a drawing strokes with a dash set, in device pixels: from x, y to x, y. */
+		function dashes(d: Drawing, pane: PaneView): number[][] {
+			const { calls, ctx } = recorder();
+			d.draw({ context: ctx, pixelRatio: RATIO, ...PANE }, pane);
+			const pieces: number[][] = [];
+			let dash: unknown[] = [];
+			let from: number[] = [];
+			let path: number[][] = [];
+			for (const { name, args } of calls) {
+				if (name === 'setLineDash') {
+					dash = args[0] as unknown[];
+				} else if (name === 'beginPath') {
+					path = [];
+				} else if (name === 'moveTo') {
+					from = args as number[];
+				} else if (name === 'lineTo') {
+					path.push([...from, ...(args as number[])]);
+				} else if (name === 'stroke' && dash.length > 0) {
+					pieces.push(...path);
+				} else if (name === 'strokeRect') {
+					const [x, y, w, h] = args as [number, number, number, number];
+					pieces.push([x, y, x + w, y + h]);
+				}
+			}
+			return pieces;
+		}
+
+		/** The dashed lines of each drawing: their pattern and their width in device pixels. */
+		const LINES: [DrawingType, 'solid' | 'dashed' | 'dotted', ['dashed' | 'dotted', number][]][] = [
+			['parallelChannel', 'solid', [['dashed', 2]]],
+			// The two lines, then the thin one in the middle.
+			[
+				'parallelChannel',
+				'dashed',
+				[
+					['dashed', 4],
+					['dashed', 4],
+					['dashed', 2],
+				],
+			],
+			[
+				'parallelChannel',
+				'dotted',
+				[
+					['dotted', 4],
+					['dotted', 4],
+					['dashed', 2],
+				],
+			],
+			['fibRetracement', 'solid', [['dashed', 2]]],
+			['trendLine', 'dashed', [['dashed', 4]]],
+			['ray', 'dotted', [['dotted', 4]]],
+			['extendedLine', 'dashed', [['dashed', 4]]],
+		];
+
+		it.each(LINES)(
+			'%s, %s: lines from far away are as long as the pane, their dashes in place',
+			(type, style, lines) => {
+				// The first point is 200,000 bars before the view.
+				const points: [number, number][] = [
+					[-200_000, 20],
+					[30, 100],
+					[20, 60],
+				];
+				const drawn = type === 'parallelChannel' ? points : points.slice(0, 2);
+				for (const x of [0, 1, 7.5, 123.25]) {
+					const pane = scrolled(x);
+					const pieces = dashes(drawing(type, drawn, { lineStyle: style, levels: [] }, pane).d, pane);
+					expect(pieces.length).toBe(lines.length);
+					lines.forEach(([pattern, width], i) => {
+						const [x0, y0, x1, y1] = pieces[i] as [number, number, number, number];
+						const period = PERIOD[pattern] * width;
+						expect(Math.hypot(x1 - x0, y1 - y0)).toBeLessThan(PANE.width * RATIO + 3 * period);
+						// Whole periods from the first point of the line, however far the chart is scrolled.
+						const along = (x0 - (-2_000_000 - x) * RATIO) * Math.hypot(1, (y1 - y0) / (x1 - x0));
+						expect(off(along, period)).toBeLessThan(1e-3);
+					});
+				}
+			},
+		);
+
+		it.each(['dashed', 'dotted'] as const)(
+			'rectangle and levels, %s: sides from far away keep their dashes',
+			lineStyle => {
+				const points: [number, number][] = [
+					[-200_000, 40],
+					[200_030, 90],
+				];
+				for (const x of [0, 3, 57.5]) {
+					const pane = scrolled(x);
+					const box = dashes(drawing('rectangle', points, { lineStyle }, pane).d, pane)[0]!;
+					const left = Math.round((-2_000_000 - x) * RATIO);
+					const right = Math.round((2_000_300 - x) * RATIO);
+					const wide = PERIOD[lineStyle] * 4;
+					expect(box[2]! - box[0]!).toBeLessThan(PANE.width * RATIO + 3 * wide);
+					expect(off(box[0]! - left, wide)).toBe(0);
+					expect(off(right - box[2]!, wide)).toBe(0);
+					// Up and down it is in the pane, and as it was.
+					expect([box[1], box[3]]).toEqual([(300 - 180) * RATIO, (300 - 80) * RATIO]);
+					const fib = dashes(drawing('fibRetracement', points, { lineStyle, levels: [0, 1] }, pane).d, pane);
+					const thin = PERIOD[lineStyle] * 2;
+					for (const [x0, , x1] of fib.slice(0, 2)) {
+						expect(x1! - x0!).toBeLessThan(PANE.width * RATIO + 3 * thin);
+						expect(off(x0! - left, thin)).toBe(0);
+					}
+				}
+			},
+		);
+
+		it('starts dashes at the first point of a line in the pane', () => {
+			const { d } = drawing(
+				'trendLine',
+				[
+					[10, 40],
+					[30, 80],
+				],
+				{ lineStyle: 'dashed' },
+			);
+			expect(dashes(d, view())).toEqual([[...xy(10, 40), ...xy(30, 80)].map(value => value * RATIO)]);
+		});
 	});
 });
