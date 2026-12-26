@@ -1,4 +1,5 @@
 import {
+	BUILTIN_INDICATORS,
 	CHUNK_ROWS,
 	type IndicatorDefinition,
 	atr,
@@ -461,6 +462,35 @@ describe('indicator kernels against brute force', () => {
 			);
 			expect([...part[0]!.subarray(40)]).toEqual([...stochasticWhole[0]!.subarray(from)]);
 			expect([...part[1]!.subarray(40)]).toEqual([...stochasticWhole[1]!.subarray(from)]);
+		}
+	});
+
+	it('averages read an infinite value as a missing one, and go on after it', () => {
+		const names = new Set(['sma', 'ema', 'wma', 'rsi', 'macd', 'bollinger', 'atr', 'vwap']);
+		const columns: Record<string, number[]> = {
+			time: data.t,
+			high: data.h,
+			low: data.l,
+			close: data.c,
+			volume: data.v,
+		};
+		for (const definition of BUILTIN_INDICATORS.filter(entry => names.has(entry.name))) {
+			for (const infinity of [Infinity, -Infinity]) {
+				const inputs = (value: number): number[][] =>
+					definition.inputs.map(name => {
+						const column = columns[name]!.slice();
+						if (name !== 'time') {
+							column[500] = value;
+							column[CHUNK_ROWS + 3] = value;
+						}
+						return column;
+					});
+				const got = run(definition, {}, inputs(infinity), FIRST);
+				run(definition, {}, inputs(NaN), FIRST).forEach((want, o) => {
+					const row = want.findIndex((value, i) => !Object.is(value, got[o]![i]));
+					expect(`${definition.name}.${o} row ${row}`).toBe(`${definition.name}.${o} row -1`);
+				});
+			}
 		}
 	});
 

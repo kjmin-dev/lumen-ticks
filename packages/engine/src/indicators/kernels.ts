@@ -1,6 +1,10 @@
 // Built-in indicator kernels. Each follows the contract of `IndicatorKernel`: column-major
 // buffer (inputs, then outputs), carry rows in front of `offset`, state that is all zeros on a
 // fresh start. Only +, -, *, / and Math.sqrt are used, so results are the same bits everywhere.
+//
+// Averages read a value that is not finite as missing (`v - v` is 0 for every other number). An
+// infinity (a custom indicator that divided by zero, say) would stay in a running sum or average for
+// good: taken out again it leaves NaN.
 
 /**
  * One step of an exponential moving average seeded with the simple average of its first `period`
@@ -8,7 +12,7 @@
  * a missing value (which leaves the state alone).
  */
 function emaStep(state: Float64Array, at: number, value: number, period: number, alpha: number): number {
-	if (value !== value) {
+	if (value - value !== 0) {
 		return NaN;
 	}
 	const count = state[at]!;
@@ -71,7 +75,7 @@ export function smaKernel(
 		missing = 0;
 		for (let r = offset - carry; r < offset; r++) {
 			const v = buffer[r]!;
-			if (v === v) {
+			if (v - v === 0) {
 				sum += v;
 			} else {
 				missing++;
@@ -82,14 +86,14 @@ export function smaKernel(
 	const back = period - 1;
 	for (let r = offset, end = offset + length; r < end; r++) {
 		const v = buffer[r]!;
-		if (v === v) {
+		if (v - v === 0) {
 			sum += v;
 		} else {
 			missing++;
 		}
 		buffer[stride + r] = missing > 0 ? NaN : sum / period;
 		const old = buffer[r - back]!;
-		if (old === old) {
+		if (old - old === 0) {
 			sum -= old;
 		} else {
 			missing--;
@@ -140,7 +144,7 @@ export function wmaKernel(
 		missing = 0;
 		for (let r = offset - carry, weight = 1; r < offset; r++, weight++) {
 			const v = buffer[r]!;
-			if (v === v) {
+			if (v - v === 0) {
 				sum += v;
 				weighted += weight * v;
 			} else {
@@ -152,7 +156,7 @@ export function wmaKernel(
 	const back = period - 1;
 	for (let r = offset, end = offset + length; r < end; r++) {
 		let v = buffer[r]!;
-		if (v !== v) {
+		if (v - v !== 0) {
 			v = 0;
 			missing++;
 		}
@@ -160,7 +164,7 @@ export function wmaKernel(
 		const windowWeighted = weighted + period * v;
 		buffer[stride + r] = missing > 0 ? NaN : windowWeighted / denominator;
 		let old = buffer[r - back]!;
-		if (old !== old) {
+		if (old - old !== 0) {
 			old = 0;
 			missing--;
 		}
@@ -187,7 +191,7 @@ export function rsiKernel(
 	for (let r = offset, end = offset + length; r < end; r++) {
 		const previous = buffer[r - 1]!;
 		const current = buffer[r]!;
-		if (previous !== previous || current !== current) {
+		if (previous - previous !== 0 || current - current !== 0) {
 			buffer[stride + r] = NaN;
 			continue;
 		}
@@ -266,7 +270,7 @@ export function bollingerKernel(
 		missing = 0;
 		for (let r = offset - carry; r < offset; r++) {
 			const v = buffer[r]!;
-			if (v !== v) {
+			if (v - v !== 0) {
 				missing++;
 				continue;
 			}
@@ -283,7 +287,7 @@ export function bollingerKernel(
 	const back = period - 1;
 	for (let r = offset, end = offset + length; r < end; r++) {
 		const v = buffer[r]!;
-		if (v === v) {
+		if (v - v === 0) {
 			if (hasShift === 0) {
 				hasShift = 1;
 				shift = v;
@@ -311,7 +315,7 @@ export function bollingerKernel(
 			buffer[3 * stride + r] = middle - width;
 		}
 		const old = buffer[r - back]!;
-		if (old === old) {
+		if (old - old === 0) {
 			const d = old - shift;
 			sum -= d;
 			squares -= d * d;
@@ -344,13 +348,13 @@ export function atrKernel(
 	for (let r = offset, end = offset + length; r < end; r++) {
 		const high = buffer[r]!;
 		const low = buffer[stride + r]!;
-		if (high !== high || low !== low) {
+		if (high - high !== 0 || low - low !== 0) {
 			buffer[out + r] = NaN;
 			continue;
 		}
 		const previous = buffer[2 * stride + r - 1]!;
 		let range = high - low;
-		if (previous === previous) {
+		if (previous - previous === 0) {
 			const up = high > previous ? high - previous : previous - high;
 			const down = low > previous ? low - previous : previous - low;
 			if (up > range) {
@@ -574,7 +578,7 @@ export function vwapKernel(
 		}
 		const typical = (buffer[r]! + buffer[stride + r]! + buffer[2 * stride + r]!) / 3;
 		const v = buffer[3 * stride + r]!;
-		if (typical === typical && v === v) {
+		if (typical - typical === 0 && v - v === 0) {
 			weighted += typical * v;
 			volume += v;
 			buffer[5 * stride + r] = volume > 0 ? weighted / volume : NaN;
