@@ -65,6 +65,9 @@ function planOptions(type: MarkSeriesType, value: unknown, path: string): AnyMar
 				fail(at, 'must be a finite number or null');
 			}
 			options[key] = entry;
+		} else if (key === 'maxMarks' && (entry === null || entry === Infinity)) {
+			// No limit, as saved and as JSON writes it.
+			options[key] = Infinity;
 		} else if (typeof defaults[key] === 'number') {
 			if (!Number.isFinite(entry)) {
 				fail(at, 'must be a finite number');

@@ -817,6 +817,19 @@ describe('heatmap and scatter series on a chart', () => {
 		}
 	});
 
+	it('restores a series whose marks have no limit, also from JSON, which has no infinity', async () => {
+		await withBars();
+		const scatter = t.chart.addSeries('scatter', { id: 'trades', maxMarks: Infinity });
+		const state = t.chart.saveState();
+		for (const saved of [state, JSON.parse(JSON.stringify(state)) as ChartState]) {
+			scatter.applyOptions({ maxMarks: 5 });
+			t.chart.restoreState(saved);
+			expect(scatter.options().maxMarks).toBe(Infinity);
+		}
+		(state.series![1]!.options as { maxMarks: number }).maxMarks = Number.NaN;
+		expect(() => t.chart.restoreState(state)).toThrow(/maxMarks must be a finite number/);
+	});
+
 	it('keeps the data of series a restored state names, changes their options, and removes the others', async () => {
 		await withBars();
 		const scatter = t.chart.addSeries('scatter', { id: 'trades', pointSize: 1 });
