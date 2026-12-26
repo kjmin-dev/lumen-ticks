@@ -10,8 +10,13 @@ const SAMPLE_STEP = 2 * DAY;
 const GROW = 364 * DAY;
 /** Larger than any offset there has been (local mean times reach almost 16 hours). */
 const MAX_OFFSET = DAY;
-/** The instants `Date` can represent. */
-const TIME_LIMIT = 8.64e15;
+/**
+ * The table reaches from 1800 to 2100 and no further: every change so far is in there, and rules for
+ * summer time further ahead are a guess. Without an end, one bar with a time in microseconds had
+ * twelve million offsets sampled up to the year 55,000, which took minutes.
+ */
+const TABLE_START = alignDown(Date.UTC(1800, 0, 1));
+const TABLE_END = alignDown(Date.UTC(2100, 0, 1));
 
 /** The system's time zone, which the time zone name `local` stands for. */
 export function localTimeZone(): string {
@@ -32,7 +37,8 @@ interface FieldOrder {
  *
  * The table covers a range of instants and grows on demand. Growing it samples the offset with
  * `Intl.DateTimeFormat` every two days and bisects to the second between two samples that differ;
- * everything else is a lookup in the table, so converting a bar's time costs no `Intl` call. Tables
+ * everything else is a lookup in the table, so converting a bar's time costs no `Intl` call. Before
+ * and after what a table may cover, the offset at its edge holds (see `TABLE_START`). Tables
  * are shared by every chart of the page that shows the zone (see `timeZone`).
  */
 export class TimeZone {
@@ -158,9 +164,9 @@ export class TimeZone {
 				}
 				time = 0;
 			}
-			this._grow(Math.min(TIME_LIMIT, Math.max(-TIME_LIMIT, time)));
+			this._grow(Math.min(TABLE_END, Math.max(TABLE_START, time)));
 			if (!(time >= this._lo && time <= this._hi)) {
-				// Beyond what `Date` represents: the offset at the edge.
+				// Beyond what a table covers: the offset at the edge.
 				return time < this._lo ? 0 : this._starts.length - 1;
 			}
 		}
@@ -193,11 +199,11 @@ export class TimeZone {
 			this._hi = start;
 		}
 		if (time > this._hi) {
-			const to = Math.min(alignUp(Math.max(time, this._hi + GROW)), alignDown(TIME_LIMIT));
+			const to = Math.min(alignUp(Math.max(time, this._hi + GROW)), TABLE_END);
 			this._scan(this._starts, this._offsets, this._hi, to, NaN);
 			this._hi = to;
 		} else if (time < this._lo) {
-			const from = Math.max(alignDown(Math.min(time, this._lo - GROW)), alignUp(-TIME_LIMIT));
+			const from = Math.max(alignDown(Math.min(time, this._lo - GROW)), TABLE_START);
 			const starts = [from];
 			const offsets = [this._sample(from)];
 			this._scan(starts, offsets, from, this._lo, this._offsets[0]!);

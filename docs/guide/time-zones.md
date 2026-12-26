@@ -35,7 +35,9 @@ daily bars at 00:00 UTC. A chart with a single bar takes it for a daily one if i
 Converting a time is a lookup in a table of the zone's offset changes, not an `Intl` call. The table
 is built when a zone is first shown, for the bars around the view, and grows as the view moves: `Intl`
 is asked for the offset every two days and the change between two answers that differ is found to
-the second. Tables are shared by the charts of a page. The first switch to a zone costs about a
+the second. It covers the years 1800 to 2100; beyond them the offset at that end holds, so a time
+that is wrong by a unit (microseconds, say) does not have `Intl` asked for thousands of years. Tables
+are shared by the charts of a page. The first switch to a zone costs about a
 millisecond for two years of bars, and the first zone of a page about 10 ms more, once, while `Intl`
 loads its time zone data; later switches cost what any change of options costs (numbers in
 [docs/benchmarks/stage-4-time-zones.md](../benchmarks/stage-4-time-zones.md)). Frames make no
