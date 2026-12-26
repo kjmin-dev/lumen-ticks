@@ -61,6 +61,7 @@ the same bits as a full computation.
 | `keltner`    | `close`, `high`, `low`, `close`          | `period` 20, `multiplier` 2, `atrPeriod` 10   | `upper`, `middle`, `lower`    |
 | `mfi`        | `hlc3`, `volume`                         | `period` 14                                   | `value`                       |
 | `wpr`        | `high`, `low`, `close`                   | `period` 14                                   | `value`                       |
+| `roc`        | `close`                                  | `period` 9                                    | `value`                       |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -104,6 +105,8 @@ exponential average of their first input: `inputs: ['hlc3']` centers them on the
 a whole window is like that.
 
 **Williams %R** (`wpr`) runs from -100 at the lowest low of the window to 0 at its highest high.
+
+**Rate of change** is the difference to the value `period` bars back in percent of that value.
 
 ## Histograms of your own data
 

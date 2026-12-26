@@ -15,6 +15,7 @@ import {
 	mfi,
 	obv,
 	resolveParams,
+	roc,
 	rsi,
 	sar,
 	sma,
@@ -617,6 +618,15 @@ describe('indicator kernels against brute force', () => {
 				)[0]!;
 				expect(Array.from(top)).toEqual([NaN, 0, 0, NaN]);
 			});
+
+			it('roc', () => {
+				for (const period of [1, 9, 300]) {
+					const output = run(roc, { period }, [data.c], first)[0]!;
+					const expected = data.c.map((value, i) => (i < period ? NaN : 100 * (value / data.c[i - period]! - 1)));
+					expect(mismatch(output, expected, 1e-9)).toBeNull();
+				}
+				expect(Array.from(run(roc, { period: 1 }, [[0, 1, 3]], first)[0]!)).toEqual([NaN, NaN, 200]);
+			});
 		});
 	}
 
@@ -663,6 +673,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[roc, {}, [clean.c]],
 			[wpr, {}, [clean.h, clean.l, clean.c]],
 			[mfi, {}, [typical(clean), clean.v]],
 			[keltner, {}, [clean.c, clean.h, clean.l, clean.c]],
@@ -706,6 +717,7 @@ describe('indicator kernels against brute force', () => {
 			[bollinger, {}, b => [b.c]],
 			[stochastic, {}, b => [b.h, b.l, b.c]],
 			[highest, { period: 50 }, b => [b.h]],
+			[roc, {}, b => [b.c]],
 			[wpr, {}, b => [b.h, b.l, b.c]],
 			[mfi, {}, b => [typical(b), b.v]],
 			[cci, {}, b => [typical(b)]],

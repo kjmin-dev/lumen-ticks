@@ -11,6 +11,7 @@ import {
 	macdKernel,
 	mfiKernel,
 	obvKernel,
+	rocKernel,
 	rsiKernel,
 	sarKernel,
 	smaKernel,
@@ -295,6 +296,18 @@ export const wpr: IndicatorDefinition = {
 	warmup: window(0),
 };
 
+export const roc: IndicatorDefinition = {
+	name: 'roc',
+	inputs: ['close'],
+	outputs: [{ name: 'value', color: '#2962ff' }],
+	params: [period(9)],
+	windowed: true,
+	kernel: rocKernel,
+	stateSize: constant(0),
+	lookback: params => params[0]!,
+	warmup: params => params[0]!,
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -316,4 +329,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	keltner,
 	mfi,
 	wpr,
+	roc,
 ];

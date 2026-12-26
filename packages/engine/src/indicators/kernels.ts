@@ -1004,3 +1004,24 @@ export function wprKernel(
 		}
 	}
 }
+
+/**
+ * Rate of change: how much a value differs from the one `period` rows back, in percent of that one.
+ * Undefined where that is 0. Inputs: value. Windowed and stateless.
+ */
+export function rocKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 2;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const before = buffer[r - period]!;
+		const value = (100 * (buffer[r]! - before)) / before;
+		buffer[stride + r] = value - value === 0 ? value : NaN;
+	}
+}

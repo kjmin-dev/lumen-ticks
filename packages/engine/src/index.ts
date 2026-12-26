@@ -47,6 +47,7 @@ export {
 	macd,
 	mfi,
 	obv,
+	roc,
 	rsi,
 	sar,
 	sma,
