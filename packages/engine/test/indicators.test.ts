@@ -2,6 +2,7 @@ import {
 	BUILTIN_INDICATORS,
 	CHUNK_ROWS,
 	type IndicatorDefinition,
+	adx,
 	atr,
 	bollinger,
 	cci,
@@ -247,6 +248,34 @@ function cciRef(x: number[], n: number): number[] {
 /** (high + low + close) / 3, as the engine hands it to an input that names hlc3. */
 const typical = ({ h, l, c }: Pick<Bars, 'h' | 'l' | 'c'>): number[] => h.map((high, i) => (high + l[i]! + c[i]!) / 3);
 
+function adxRef(h: number[], l: number[], c: number[], n: number, smoothing: number): number[][] {
+	const rows = h.map((_, i) => i).filter(i => i > 0 && !isNaN(h[i]! + l[i]! + h[i - 1]! + l[i - 1]! + c[i - 1]!));
+	const up = rows.map(i => h[i]! - h[i - 1]!);
+	const down = rows.map(i => l[i - 1]! - l[i]!);
+	const range = wilder(
+		rows.map(i => Math.max(h[i]!, c[i - 1]!) - Math.min(l[i]!, c[i - 1]!)),
+		n,
+	);
+	const plus = wilder(
+		up.map((value, k) => (value > down[k]! ? Math.max(value, 0) : 0)),
+		n,
+	).map((value, k) => (range[k] === 0 ? 0 : (100 * value) / range[k]!));
+	const minus = wilder(
+		down.map((value, k) => (value > up[k]! ? Math.max(value, 0) : 0)),
+		n,
+	).map((value, k) => (range[k] === 0 ? 0 : (100 * value) / range[k]!));
+	const index = plus.map((value, k) => (100 * Math.abs(value - minus[k]!)) / (value + minus[k]! || 1));
+	const seeded = Math.min(n - 1, index.length);
+	const average = [...index.slice(0, seeded).map(() => NaN), ...wilder(index.slice(seeded), smoothing)];
+	return [average, plus, minus].map(values => {
+		const out = h.map(() => NaN);
+		rows.forEach((row, k) => {
+			out[row] = values[k]!;
+		});
+		return out;
+	});
+}
+
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
 
 interface Bars {
@@ -409,6 +438,21 @@ describe('indicator kernels against brute force', () => {
 					expect.closeTo(100, 8),
 				]);
 			});
+
+			it('adx', () => {
+				for (const [period, smoothing] of [
+					[14, 14],
+					[5, 9],
+				] as const) {
+					const outputs = run(adx, { period, smoothing }, [data.h, data.l, data.c], first);
+					adxRef(data.h, data.l, data.c, period, smoothing).forEach((expected, o) => {
+						expect(mismatch(outputs[o]!, expected, 1e-9)).toBeNull();
+					});
+				}
+				// Bars that do not move at all.
+				const flat = Array.from({ length: 40 }, () => 5);
+				expect(run(adx, {}, [flat, flat, flat], first).map(output => output[39])).toEqual([0, 0, 0]);
+			});
 		});
 	}
 
@@ -455,6 +499,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[adx, { period: 14, smoothing: 5 }, [clean.h, clean.l, clean.c]],
 			[cci, {}, [typical(clean)]],
 			[obv, {}, [clean.c, clean.v]],
 		];

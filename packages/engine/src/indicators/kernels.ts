@@ -360,6 +360,22 @@ export function bollingerKernel(
 	state[6] = largest;
 }
 
+/** The true range of a bar: from the previous close, if there is one, to the farther of high and low. */
+function trueRange(high: number, low: number, previous: number): number {
+	let range = high - low;
+	if (previous - previous === 0) {
+		const up = high > previous ? high - previous : previous - high;
+		const down = low > previous ? low - previous : previous - low;
+		if (up > range) {
+			range = up;
+		}
+		if (down > range) {
+			range = down;
+		}
+	}
+	return range;
+}
+
 /**
  * Average true range with Wilder's smoothing. Inputs: high, low, close. Cumulative; reads the
  * previous close. Without one (the first bar, or after a gap) the range is high minus low.
@@ -382,19 +398,7 @@ export function atrKernel(
 			buffer[out + r] = NaN;
 			continue;
 		}
-		const previous = buffer[2 * stride + r - 1]!;
-		let range = high - low;
-		if (previous - previous === 0) {
-			const up = high > previous ? high - previous : previous - high;
-			const down = low > previous ? low - previous : previous - low;
-			if (up > range) {
-				range = up;
-			}
-			if (down > range) {
-				range = down;
-			}
-		}
-		buffer[out + r] = wilderStep(state, 0, range, period);
+		buffer[out + r] = wilderStep(state, 0, trueRange(high, low, buffer[2 * stride + r - 1]!), period);
 	}
 }
 
@@ -687,5 +691,56 @@ export function cciKernel(
 		}
 		const value = (buffer[r]! - base - mean) / ((0.015 * deviation) / period);
 		buffer[stride + r] = value - value === 0 ? value : NaN;
+	}
+}
+
+/**
+ * Average directional index with Wilder's smoothing. Inputs: high, low, close. Outputs: adx, plusDi
+ * and minusDi. Params: period of the directional indicators, period of the average of their
+ * index. Cumulative; reads the bar before, so the first bar, and one after a gap, is left out.
+ *
+ * The movement up is how far the high rose, when that is more than the low fell, and the other way
+ * round; each is smoothed and divided by the smoothed true range. Without any range both are 0, and
+ * without any movement so is the index. State: averages of range, up, down and index.
+ */
+export function adxKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const smoothing = params[1]!;
+	const stride = buffer.length / 6;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const high = buffer[r]!;
+		const low = buffer[stride + r]!;
+		const highBefore = buffer[r - 1]!;
+		const lowBefore = buffer[stride + r - 1]!;
+		const closeBefore = buffer[2 * stride + r - 1]!;
+		const all = high + low + highBefore + lowBefore + closeBefore;
+		let adx = NaN;
+		let plus = NaN;
+		let minus = NaN;
+		if (all - all === 0) {
+			const up = high - highBefore;
+			const down = lowBefore - low;
+			// The three are always stepped together.
+			const range = wilderStep(state, 0, trueRange(high, low, closeBefore), period);
+			const rise = wilderStep(state, 3, up > down && up > 0 ? up : 0, period);
+			const fall = wilderStep(state, 6, down > up && down > 0 ? down : 0, period);
+			if (range === range) {
+				plus = range > 0 ? (100 * rise) / range : 0;
+				minus = range > 0 ? (100 * fall) / range : 0;
+				const apart = plus > minus ? plus - minus : minus - plus;
+				const sum = plus + minus;
+				adx = wilderStep(state, 9, sum > 0 ? (100 * apart) / sum : 0, smoothing);
+			}
+		}
+		buffer[3 * stride + r] = adx;
+		buffer[4 * stride + r] = plus;
+		buffer[5 * stride + r] = minus;
 	}
 }

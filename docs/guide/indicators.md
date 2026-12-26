@@ -55,6 +55,7 @@ the same bits as a full computation.
 | `lowest`     | `low`                                    | `period` 20                            | `value`                       |
 | `obv`        | `close`, `volume`                        |                                        | `value`                       |
 | `cci`        | `hlc3`                                   | `period` 20                            | `value`                       |
+| `adx`        | `high`, `low`, `close`                   | `period` 14, `smoothing` 14            | `adx`, `plusDi`, `minusDi`    |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -77,6 +78,10 @@ That is about 10 ms for a million bars. Ticks cost the same as with any other.
 
 **CCI** is the distance of the typical price from its simple average, divided by 0.015 times the mean
 absolute deviation of the window. It has no value where the window is flat.
+
+**ADX** smooths the directional movements and the true range over `period` bars and their index over
+`smoothing`, all as Wilder did, with each average starting from the simple one. A bar after a gap has
+nothing to move from and is left out.
 
 ## Histograms of your own data
 

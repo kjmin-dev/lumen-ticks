@@ -36,6 +36,7 @@ export {
 } from './pool.js';
 export {
 	BUILTIN_INDICATORS,
+	adx,
 	atr,
 	bollinger,
 	cci,

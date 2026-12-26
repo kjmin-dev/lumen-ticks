@@ -1,5 +1,6 @@
 import type { IndicatorDefinition, IndicatorParam } from './definition.js';
 import {
+	adxKernel,
 	atrKernel,
 	bollingerKernel,
 	cciKernel,
@@ -202,6 +203,21 @@ export const cci: IndicatorDefinition = {
 	warmup: window(0),
 };
 
+export const adx: IndicatorDefinition = {
+	name: 'adx',
+	inputs: ['high', 'low', 'close'],
+	outputs: [
+		{ name: 'adx', color: '#ffa726' },
+		{ name: 'plusDi', color: '#26a69a' },
+		{ name: 'minusDi', color: '#ef5350' },
+	],
+	params: [period(14), { name: 'smoothing', default: 14, min: 1, max: 100_000, integer: true }],
+	kernel: adxKernel,
+	stateSize: constant(12),
+	lookback: constant(1),
+	warmup: params => params[0]! + params[1]! - 1,
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -217,4 +233,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	lowest,
 	obv,
 	cci,
+	adx,
 ];
