@@ -8,6 +8,7 @@ import {
 	type PrimitiveBounds,
 	type PrimitiveHost,
 } from '../primitives.js';
+import type { LineStyle } from '../options.js';
 import { NO_DASH, dashPattern } from '../render/chrome.js';
 import { clipLine, crisp, nearSegment } from './geometry.js';
 import {
@@ -630,7 +631,17 @@ export class Drawing implements PanePrimitive, DrawingApi {
 			case 'trendLine':
 			case 'ray':
 			case 'extendedLine':
-				if (g[G_A] === g[G_A]) {
+				if (dash) {
+					strokeDashed(
+						ctx,
+						g,
+						G_POINTS,
+						target,
+						options.lineStyle,
+						this.type === 'extendedLine',
+						this.type !== 'trendLine',
+					);
+				} else if (g[G_A] === g[G_A]) {
 					strokeSegment(ctx, g, G_A, ratio);
 				}
 				break;
@@ -659,11 +670,22 @@ export class Drawing implements PanePrimitive, DrawingApi {
 					ctx.fillStyle = options.fillColor;
 					ctx.fillRect(left, top, right - left, bottom - top);
 				}
-				ctx.strokeRect(left, top, right - left, bottom - top);
+				if (dash) {
+					// Smaller by whole periods outside the pane, the dashes in it are where they were on every
+					// side (see `strokeDashed`).
+					const period = dashPeriod(options.lineStyle, lineWidth);
+					const x0 = nearer(left, -lineWidth, period);
+					const y0 = nearer(top, -lineWidth, period);
+					const x1 = -nearer(-right, -(target.width * ratio + lineWidth), period);
+					const y1 = -nearer(-bottom, -(target.height * ratio + lineWidth), period);
+					ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+				} else {
+					ctx.strokeRect(left, top, right - left, bottom - top);
+				}
 				break;
 			}
 			case 'parallelChannel':
-				this._drawChannel(ctx, ratio, options);
+				this._drawChannel(ctx, ratio, options, target);
 				break;
 			case 'fibRetracement':
 				this._drawFib(ctx, ratio, lineWidth, options, target);
@@ -911,7 +933,12 @@ export class Drawing implements PanePrimitive, DrawingApi {
 
 	// Drawing helpers
 
-	private _drawChannel(ctx: CanvasRenderingContext2D, ratio: number, options: DrawingOptions): void {
+	private _drawChannel(
+		ctx: CanvasRenderingContext2D,
+		ratio: number,
+		options: DrawingOptions,
+		target: DrawTarget,
+	): void {
 		const g = this.geometry;
 		if (options.fillColor !== '') {
 			ctx.fillStyle = options.fillColor;
@@ -923,12 +950,17 @@ export class Drawing implements PanePrimitive, DrawingApi {
 			ctx.closePath();
 			ctx.fill();
 		}
-		strokeSegment(ctx, g, G_A, ratio);
-		strokeSegment(ctx, g, G_B, ratio);
+		if (options.lineStyle === 'solid') {
+			strokeSegment(ctx, g, G_A, ratio);
+			strokeSegment(ctx, g, G_B, ratio);
+		} else {
+			strokeDashed(ctx, g, G_A, target, options.lineStyle);
+			strokeDashed(ctx, g, G_B, target, options.lineStyle);
+		}
 		const width = ctx.lineWidth;
 		ctx.lineWidth = Math.max(1, Math.round(ratio));
 		ctx.setLineDash(dashPattern('dashed', ctx.lineWidth) as number[]);
-		strokeSegment(ctx, g, G_C, ratio);
+		strokeDashed(ctx, g, G_C, target, 'dashed');
 		ctx.setLineDash(
 			options.lineStyle === 'solid' ? (NO_DASH as number[]) : (dashPattern(options.lineStyle, width) as number[]),
 		);
@@ -961,13 +993,21 @@ export class Drawing implements PanePrimitive, DrawingApi {
 				ctx.fillRect(left, Math.round(top * ratio), right - left, Math.round((bottom - top) * ratio));
 			}
 		}
+		let from = left;
+		let to = right;
+		if (options.lineStyle !== 'solid') {
+			// Without the whole periods outside the pane (see `strokeDashed`).
+			const period = dashPeriod(options.lineStyle, lineWidth);
+			from = nearer(left, -lineWidth, period);
+			to = -nearer(-right, -(target.width * ratio + lineWidth), period);
+		}
 		ctx.beginPath();
 		for (let i = 0; i < levels.length; i++) {
 			const y = levels[i]!;
 			if (y === y && y >= -1 && y <= target.height + 1) {
 				const row = crisp(y, ratio, lineWidth);
-				ctx.moveTo(left, row);
-				ctx.lineTo(right, row);
+				ctx.moveTo(from, row);
+				ctx.lineTo(to, row);
 			}
 		}
 		ctx.stroke();
@@ -975,10 +1015,7 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		const width = Math.max(1, Math.round(ratio));
 		ctx.lineWidth = width;
 		ctx.setLineDash(dashPattern('dashed', width) as number[]);
-		ctx.beginPath();
-		ctx.moveTo(g[0]! * ratio, g[1]! * ratio);
-		ctx.lineTo(g[2]! * ratio, g[3]! * ratio);
-		ctx.stroke();
+		strokeDashed(ctx, g, G_POINTS, target, 'dashed');
 		ctx.setLineDash(NO_DASH as number[]);
 		ctx.lineWidth = lineWidth;
 		ctx.font = this._deviceFont(ratio, options);
@@ -1166,6 +1203,66 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		this._labels = [label];
 		this._labelWidth = style.measure(label, font);
 	}
+}
+
+/** Length of a dash and its gap in device pixels, on a line `width` wide. */
+function dashPeriod(style: LineStyle, width: number): number {
+	const pattern = dashPattern(style, width);
+	return pattern[0]! + pattern[1]!;
+}
+
+/** `edge`, below `limit` or not, as many whole periods higher as leave it below. */
+function nearer(edge: number, limit: number, period: number): number {
+	return edge + Math.max(0, Math.floor((limit - edge) / period)) * period;
+}
+
+const clipped = new Float64Array(4);
+
+/**
+ * Strokes the line through the points at `at` with the dashes of `style`, which the context has
+ * set, as far as it is in the pane; extended past its first point when `back` and past its second
+ * when `forward`. Dashes are laid out along the whole of a path, so a line from bars far back costs a
+ * million of them for the few in view. Whole periods are left out before the pane: the dashes left
+ * are where they are on the whole line, and stay on it while the chart scrolls.
+ */
+function strokeDashed(
+	ctx: CanvasRenderingContext2D,
+	g: Float64Array,
+	at: number,
+	target: DrawTarget,
+	style: LineStyle,
+	back = false,
+	forward = false,
+): void {
+	const ratio = target.pixelRatio;
+	const ax = g[at]! * ratio;
+	const ay = g[at + 1]! * ratio;
+	const dx = g[at + 2]! * ratio - ax;
+	const dy = g[at + 3]! * ratio - ay;
+	// Room for the width of the line, whose cut ends stay out of sight.
+	const margin = ctx.lineWidth;
+	const width = target.width * ratio + 2 * margin;
+	const height = target.height * ratio + 2 * margin;
+	const x = ax + margin;
+	const y = ay + margin;
+	if (!clipLine(x, y, x + dx, y + dy, back, forward, width, height, clipped, 0)) {
+		return;
+	}
+	const length = Math.hypot(dx, dy);
+	let startX = ax;
+	let startY = ay;
+	if (length > 0) {
+		const period = dashPeriod(style, ctx.lineWidth);
+		// Along the line from its first point, negative where it is extended back.
+		const skipped = ((clipped[0]! - x) * dx + (clipped[1]! - y) * dy) / length;
+		const periods = (Math.floor(skipped / period) * period) / length;
+		startX += periods * dx;
+		startY += periods * dy;
+	}
+	ctx.beginPath();
+	ctx.moveTo(startX, startY);
+	ctx.lineTo(clipped[2]! - margin, clipped[3]! - margin);
+	ctx.stroke();
 }
 
 function strokeSegment(ctx: CanvasRenderingContext2D, g: Float64Array, at: number, ratio: number): void {

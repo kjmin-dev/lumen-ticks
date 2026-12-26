@@ -22,7 +22,7 @@ export const SCATTER_LEVEL_THRESHOLD = 65_536;
 export const SCATTER_LEVEL_ROWS = 16_384;
 /** Points per time bucket of level 1, on average, when the levels are made. */
 const POINTS_PER_BUCKET = 64;
-/** Price bins the levels divide the price range into, when they are made. */
+/** Price bins the levels divide the price range into (`binRange`), when they are made. */
 export const SCATTER_PRICE_BINS = 4096;
 const MAX_LEVELS = 12;
 /** Points between two yields of a bulk operation. */
@@ -1032,8 +1032,8 @@ interface ScatterLevel extends CellCursor {
  * The points of a scatter series and their levels of detail.
  *
  * Level 0 is the points, in time order. Once there are `SCATTER_LEVEL_THRESHOLD` of them, coarse
- * levels are made on a grid fixed then: price bins a 4096th of the price range high, and time
- * buckets that hold 64 points on average at level 1 and are at least four times as wide at each
+ * levels are made on a grid fixed then: price bins a 4096th of the price range high (of what nearly all
+ * prices span, where a few lie far from them), and time buckets that hold 64 points on average at level 1 and are at least four times as wide at each
  * level above (wider where a level would merge next to nothing).
  * A level holds one row per cell with a point in it, at the cell's center, with the largest value
  * and size of its points and their number, so a level is itself a scatter with fewer points, drawn
@@ -1701,7 +1701,7 @@ export class ScatterStore implements MarksStore {
 			if (points.count < SCATTER_LEVEL_THRESHOLD) {
 				return;
 			}
-			const range = this._priceMax - this._priceMin;
+			const range = binRange(points, this._priceMax - this._priceMin);
 			this._binHeight = range > 0 ? range / SCATTER_PRICE_BINS : 1;
 		}
 		for (;;) {
@@ -2595,6 +2595,28 @@ export class ScatterStore implements MarksStore {
 			);
 		}
 	}
+}
+
+/** Prices `binRange` looks at, and those of them it leaves out at either end. */
+const RANGE_SAMPLE = 4096;
+const RANGE_CUT = 20;
+
+/**
+ * The range of prices the bins of the levels divide, `range` being that of every price so far. A few
+ * prices far from the others (a bad tick, a trade at 0) would make bins taller than what is looked at,
+ * and a view then reads every point: where all but one in a hundred prices lie within less than
+ * half of the range, the bins divide that part. Prices outside get bins of the same height.
+ */
+function binRange(points: ScatterColumns, range: number): number {
+	const n = Math.min(RANGE_SAMPLE, points.count);
+	const sample = new Float64Array(n);
+	for (let i = 0; i < n; i++) {
+		sample[i] = points.priceAt(points.first + Math.floor((i * points.count) / n));
+	}
+	sample.sort();
+	const cut = Math.min(RANGE_CUT, (n - 1) >> 1);
+	const common = sample[n - 1 - cut]! - sample[cut]!;
+	return common > 0 && common < range / 2 ? common : range;
 }
 
 type ScatterRowsLike = Pick<Extract<MarksData, { kind: 'scatter' }>, 'time' | 'price' | 'value' | 'size' | 'count'>;

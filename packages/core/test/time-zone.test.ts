@@ -231,6 +231,28 @@ describe('TimeZone', () => {
 		}
 	});
 
+	it('asks Intl about the years 1800 to 2100 only, whatever times it is given', () => {
+		const zone = new TimeZone('America/New_York');
+		zone.offset(Date.UTC(2024, 0, 1));
+		// Midwinter 2099, and so on from there.
+		expect(zone.offset(Date.UTC(3000, 6, 1))).toBe(-5 * HOUR);
+		// A sample every two days, and a bisection of about 17 for each of 152 changes.
+		expect(zone.samples).toBeLessThan(18_000);
+		// 2024 in microseconds, and the last instants there are.
+		expect(zone.wall(1.7e15)).toBe(1.7e15 - 5 * HOUR);
+		expect(zone.offset(8.64e15)).toBe(-5 * HOUR);
+		expect(zone.nextChange(1e14, HOUR)).toBe(1e14 - (1e14 % HOUR) + HOUR);
+		expect(zone.firstAtOrAfter(1e14)).toBe(1e14 + 5 * HOUR);
+		// Local mean time, before there were time zones.
+		expect(zone.offset(-8.64e15)).toBe(intlOffset('America/New_York', Date.UTC(1800, 0, 1)));
+		expect(zone.samples).toBeLessThan(62_000);
+		expect(zone.offset(Date.UTC(2099, 6, 1))).toBe(-4 * HOUR);
+		// A table that starts out there.
+		const far = new TimeZone('America/New_York');
+		expect(far.offset(1.7e15)).toBe(-5 * HOUR);
+		expect(far.samples).toBeLessThan(400);
+	});
+
 	it('treats UTC without Intl and resolves local and unknown names', () => {
 		const utc = timeZone('UTC');
 		expect(utc.isUtc).toBe(true);

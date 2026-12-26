@@ -223,4 +223,6 @@ Older applications passing `auto` get the WebGL2 default. Rendering cost and mar
 
 `renderer()` reports the resolved preference, the effective backend and draw path for the last frame, and the reason the preferred backend could not draw it. `bytes` and `peakBytes` estimate per-series acceleration resources and exclude the shared GL drawing buffer. An opaque WebGPU scatter append may update its cached image with a 2D patch. `whenIdle()` waits for data and chart frames and can resolve while WebGPU is initializing.
 
+The code of the GPU renderers is loaded when the first heatmap or scatter series is added, so a page without one does not load it. Until it has arrived, series are drawn with Canvas 2D (`renderer().reason` is `initializing`), and `whenIdle()` waits for it. If it cannot be loaded they stay with Canvas 2D, with the reason `initialization-failed`; the next series added, or choosing the renderer again, tries once more.
+
 Run the vanilla example with `?bars=1000&marks=1&markRenderer=webgpu` to switch preferences on the same chart. [Cross-browser checks and WebGL2 timings](../benchmarks/explicit-mark-renderers.md).

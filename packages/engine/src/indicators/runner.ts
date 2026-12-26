@@ -8,6 +8,14 @@ import type { IndicatorDefinition } from './definition.js';
 export type InputReader = (input: number, from: number, to: number, out: Float64Array, offset: number) => void;
 
 /**
+ * Longest carry a windowed runner keeps at every chunk boundary: 8 KB per input. A longer one, such
+ * as a 52-week high of minute bars (98,280 rows), would take several times the memory of the bars; it
+ * is kept at the last boundary only, where corrections are common, and read from the inputs again
+ * at the others.
+ */
+const CARRY_ROWS = 1024;
+
+/**
  * Runs one indicator's kernel along the main timeline: the committed position, the kernel state
  * and the carry (the last `lookback` input rows before the position), plus checkpoints of both at
  * every chunk boundary passed, so a computation can restart there.
@@ -39,7 +47,10 @@ export class Runner {
 	public readonly state: Float64Array;
 	private readonly _scratch: Float64Array;
 	private readonly _read: InputReader;
-	/** State followed by the carry, at each chunk boundary passed, by grid number. */
+	/**
+	 * State followed by the carry, at each chunk boundary passed, by grid number. A windowed runner may
+	 * lack some (see `CARRY_ROWS`), since it can start at any boundary from its inputs alone.
+	 */
 	private readonly _checkpoints = new Map<number, Float64Array>();
 
 	public constructor(definition: IndicatorDefinition, params: Float64Array, read: InputReader) {
@@ -70,9 +81,14 @@ export class Runner {
 	/** Starts over at row `first`, the first row of the data. */
 	public reset(first: number): void {
 		this.first = first;
-		this.position = first;
-		this.state.fill(0);
 		this._checkpoints.clear();
+		this._start();
+	}
+
+	/** Goes to the first row of the data, where nothing came before. */
+	private _start(): void {
+		this.position = this.first;
+		this.state.fill(0);
 		for (let i = 0; i < this.inputs; i++) {
 			this.buffer.fill(NaN, i * this.stride, i * this.stride + this.lookback);
 		}
@@ -141,33 +157,86 @@ export class Runner {
 		const grid = row >> CHUNK_SHIFT;
 		const start = grid << CHUNK_SHIFT;
 		if (start <= this.first) {
-			this.reset(this.first);
+			// The checkpoints ahead stay: a correction compares with them where it may stop.
+			this._start();
 			return true;
 		}
 		const checkpoint = this._checkpoints.get(grid);
-		if (checkpoint === undefined) {
+		if (checkpoint !== undefined) {
+			this.restore(checkpoint, start);
+			return true;
+		}
+		if (!this.windowed) {
 			return false;
 		}
-		const size = this.state.length;
-		this.state.set(checkpoint.subarray(0, size));
+		// The kernel starts fresh at the boundary, and the carry is rows of the inputs.
+		const from = Math.max(this.first, start - this.lookback);
+		const missing = this.lookback - (start - from);
 		for (let i = 0; i < this.inputs; i++) {
-			const at = size + i * this.lookback;
-			this.buffer.set(checkpoint.subarray(at, at + this.lookback), i * this.stride);
+			const base = i * this.stride;
+			this.buffer.fill(NaN, base, base + missing);
+			this._read(i, from, start, this.buffer, base + missing);
 		}
+		this.state.fill(0);
 		this.position = start;
 		return true;
 	}
 
+	/** First input row that `rewind(row)` and the computation after it read. */
+	public rewindFrom(row: number): number {
+		const grid = row >> CHUNK_SHIFT;
+		const start = grid << CHUNK_SHIFT;
+		return Math.max(this.first, this._checkpoints.has(grid) ? start : start - this.lookback);
+	}
+
+	/** A copy of the state followed by the carry, for `restore` at the position they belong to. */
+	public snapshot(): Float64Array {
+		const copy = new Float64Array(this.state.length + this.inputs * this.lookback);
+		this._copyTo(copy);
+		return copy;
+	}
+
+	public restore(snapshot: Float64Array, position: number): void {
+		const size = this.state.length;
+		this.state.set(snapshot.subarray(0, size));
+		for (let i = 0; i < this.inputs; i++) {
+			const at = size + i * this.lookback;
+			this.buffer.set(snapshot.subarray(at, at + this.lookback), i * this.stride);
+		}
+		this.position = position;
+	}
+
 	/**
-	 * True when this runner, at a chunk boundary, holds exactly (bit for bit) the state and carry the
-	 * other kept as its checkpoint at that boundary: from there on, with the same inputs, both
-	 * compute the same rows. A windowed runner starts every chunk with zero state, so only its carry
-	 * is compared.
+	 * Rows were removed at either end of the data, which now starts at `first`. Forgets what was kept
+	 * at boundaries in front of it, and from the position on, where it would describe bars that are
+	 * gone.
 	 */
-	public matches(other: Runner): boolean {
+	public cut(first: number): void {
+		this.first = first;
+		for (const grid of this._checkpoints.keys()) {
+			const start = grid << CHUNK_SHIFT;
+			if (start <= first || start >= this.position) {
+				this._checkpoints.delete(grid);
+			}
+		}
+	}
+
+	/**
+	 * True when this runner, at a chunk boundary, computes from here on exactly (bit for bit) the rows
+	 * the other computed, given that the inputs of both are the same from row `unchanged` on.
+	 *
+	 * A windowed runner starts every chunk with zero state, so that is so once its carry lies in
+	 * unchanged rows. Any other has to hold the state and carry the other kept as its checkpoint at the
+	 * boundary: a kernel whose state never comes back to what it was (a count of bars, a running sum)
+	 * is computed to the end.
+	 */
+	public matches(other: Runner, unchanged: number): boolean {
 		const row = this.position;
-		if ((row & CHUNK_MASK) !== 0 || row === this.first) {
+		if ((row & CHUNK_MASK) !== 0 || row === this.first || !(row >= unchanged)) {
 			return false;
+		}
+		if (this.windowed) {
+			return row - this.lookback >= unchanged;
 		}
 		const checkpoint = other._checkpoints.get(row >> CHUNK_SHIFT);
 		const size = this.state.length;
@@ -175,11 +244,9 @@ export class Runner {
 		if (checkpoint === undefined || checkpoint.length !== size + this.inputs * lookback) {
 			return false;
 		}
-		if (!this.windowed) {
-			for (let i = 0; i < size; i++) {
-				if (!Object.is(this.state[i], checkpoint[i])) {
-					return false;
-				}
+		for (let i = 0; i < size; i++) {
+			if (!Object.is(this.state[i], checkpoint[i])) {
+				return false;
 			}
 		}
 		for (let input = 0; input < this.inputs; input++) {
@@ -215,16 +282,23 @@ export class Runner {
 	}
 
 	private _save(grid: number): void {
+		const checkpoint = this._checkpoints.get(grid);
+		if (checkpoint !== undefined) {
+			this._copyTo(checkpoint);
+			return;
+		}
+		if (this.windowed && this.lookback > CARRY_ROWS) {
+			this._checkpoints.clear();
+		}
+		this._checkpoints.set(grid, this.snapshot());
+	}
+
+	private _copyTo(copy: Float64Array): void {
 		const size = this.state.length;
 		const lookback = this.lookback;
-		let checkpoint = this._checkpoints.get(grid);
-		if (checkpoint === undefined) {
-			checkpoint = new Float64Array(size + this.inputs * lookback);
-			this._checkpoints.set(grid, checkpoint);
-		}
-		checkpoint.set(this.state);
+		copy.set(this.state);
 		for (let i = 0; i < this.inputs; i++) {
-			checkpoint.set(this.buffer.subarray(i * this.stride, i * this.stride + lookback), size + i * lookback);
+			copy.set(this.buffer.subarray(i * this.stride, i * this.stride + lookback), size + i * lookback);
 		}
 	}
 }

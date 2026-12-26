@@ -1,7 +1,7 @@
 import { canvasFits, trackCanvas } from '../../shared/canvas-budget.js';
 import type { HeatSlots, MarkFrame, MarkRendererReason } from '../backend.js';
 import { heatStyle, scatterBounds, scatterRecords } from '../gpu/geometry.js';
-import { heatEdge, heatRowSpan, pointPixels, slotColors, StampCache } from '../render.js';
+import { heatEdge, heatRowSpan, pointPixels, scatterCellStrip, slotColors, StampCache } from '../render.js';
 import { HeatPan, HeatRanges } from '../heat-ranges.js';
 import type { ScatterOptions } from '../options.js';
 import { PALETTE_SIZE, paletteIndex, parseColor, unpackColor } from '../palette.js';
@@ -52,6 +52,7 @@ class GlLayer {
 	private heatProjection = '';
 	/** Words per scatter record of the last draw: 2, or 3 with sizes; 0 for none. */
 	private words = 0;
+	private readonly strip = { left: 0, from: 0 };
 	/**
 	 * Rows `[pendingFrom, pendingTo)` were appended into the retained image in Canvas 2D: their
 	 * records are uploaded with the next WebGL2 draw.
@@ -99,7 +100,25 @@ class GlLayer {
 		const density = options.colorBy === 'density';
 		const base = pointPixels(options.pointSize, ratio);
 		if (f.cellArea) {
-			const count = Math.max(0, f.to - f.from);
+			// A patch of the picture held draws the strip it changed, from the cells that reach into it:
+			// densities, which add up, are summed anew.
+			const strip = this.strip;
+			strip.left = 0;
+			strip.from = f.from;
+			if (
+				!full &&
+				!density &&
+				!styleChanged &&
+				this.projection === 'cellArea' &&
+				this.fallback === options.color &&
+				w.version === this.version &&
+				w.dirtyTo > w.dirtyFrom
+			) {
+				const shift = options.barAlign === 'start' ? -f.map.spacing / 2 : 0;
+				const largest = Math.max(base, f.stampMax ?? base);
+				scatterCellStrip(w.time, w.timeStep, w.dirtyFrom, f.from, f.to, f.map, shift, largest, width, strip);
+			}
+			const count = Math.max(0, f.to - strip.from);
 			if (this.packed.length < count * 5) {
 				this.packed = new Uint32Array(Math.max(count * 5, 64));
 				this.packedFloats = new Float32Array(this.packed.buffer);
@@ -116,7 +135,7 @@ class GlLayer {
 				{ ...f, palette: this.premultiplied },
 				this.packed,
 				this.packedFloats,
-				f.from,
+				strip.from,
 				f.to,
 				fallback,
 				density,
@@ -137,17 +156,18 @@ class GlLayer {
 			gl.uniform1i(p.circle, Number(options.shape === 'circle'));
 			if (density) {
 				this.density ??= new GlDensity(this.pool);
-				const strip = this.density.draw(f, p, 0, visible, false, 0, width, 0);
-				this.copy(strip.left, strip.right, height);
+				const drawn = this.density.draw(f, p, 0, visible, false, 0, width, 0);
+				this.copy(drawn.left, drawn.right, height);
 				return;
 			}
 			this.density?.release();
 			this.density = null;
+			if (strip.left === width) return;
 			gl.uniform1i(p.first, 0);
-			gl.scissor(0, 0, width, height);
+			gl.scissor(strip.left, 0, width - strip.left, height);
 			gl.clear(gl.COLOR_BUFFER_BIT);
 			if (visible > 0) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, visible);
-			this.copy(0, width, height);
+			this.copy(strip.left, width, height);
 			return;
 		}
 		// A size per row takes a third word; densities put the count where the color was.

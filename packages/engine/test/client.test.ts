@@ -39,6 +39,28 @@ describe('EngineClient on the calling thread', () => {
 		engine.destroy();
 	});
 
+	it('lets go of the buffer a burst of ticks grew', async () => {
+		const engine = createEngine({ worker: false });
+		const events = collect(engine);
+		const series = engine.addSeries('line');
+		const buffer = (): number => (engine as unknown as { _ticks: Float64Array })._ticks.byteLength;
+		const small = buffer();
+		for (let i = 0; i < 50_000; i++) {
+			engine.tick(series, i, i);
+		}
+		expect(buffer()).toBeGreaterThan(50_000 * 56 - 1);
+		await engine.whenIdle();
+		expect(buffer()).toBe(small);
+		// Ordinary batches keep theirs.
+		for (let i = 0; i < 1000; i++) {
+			engine.tick(series, 50_000 + i, i);
+		}
+		await engine.whenIdle();
+		expect(buffer()).toBeGreaterThan(small);
+		expect(events.at(-1)!.end).toBe(51_000);
+		engine.destroy();
+	});
+
 	it('sends ticks issued in one task as one command, ahead of later commands', async () => {
 		const engine = createEngine({ worker: false });
 		const events = collect(engine);

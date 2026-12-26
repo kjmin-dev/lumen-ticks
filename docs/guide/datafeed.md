@@ -42,6 +42,7 @@ and the levels always stay. The [design](../design.md) (section 8) explains the 
 Indicator outputs are never let go and count toward the limit. An indicator recomputed over bars
 that were let go (after a prepend, a parameter change, a correction or a deletion) fetches them
 again from the datafeed, a window at a time. A correction recomputes the indicators that read the
-series: in place with the tick when the bar is recent, in the background otherwise. A deletion
-recomputes them in the background. Their old values stay on screen meanwhile, except after a
-deletion in the middle of the main series, whose bars then have other indexes.
+series from that bar on until their values no longer depend on it: in place with the tick if that is
+within about 30,000 bars, in the background otherwise. A deletion of the last bars is followed in
+place, others of the main series in the background. Old values stay on screen meanwhile, except
+after a deletion in the middle of the main series, whose bars then have other indexes.

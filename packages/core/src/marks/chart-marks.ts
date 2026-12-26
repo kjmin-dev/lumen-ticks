@@ -200,6 +200,11 @@ export class ChartMarks implements MarkSeriesHost {
 		}
 	}
 
+	/** Whether a series waits for the code of its renderer, and will be drawn again with it. */
+	public get loading(): boolean {
+		return this.list.some(series => series.rendererLoading);
+	}
+
 	public preferenceChanged(): void {
 		for (const series of this.list) series.preferenceChanged();
 	}

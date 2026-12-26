@@ -93,8 +93,11 @@ interface Instance {
 	/** Live runner: the state at the last committed row, for incremental updates. Null without live values. */
 	runner: Runner | null;
 	job: Job | null;
-	/** First row whose values changed in the tick batch being applied. */
+	/** Committed rows whose values the tick batch being applied changed: `[changed, changedEnd)`. */
 	changed: number;
+	changedEnd: number;
+	/** Whether it also changed the bar still forming or added bars: every row from the position on. */
+	tailChanged: boolean;
 	/**
 	 * A recomputation was given up: the live values belong to older inputs or parameters, so the
 	 * next one cannot keep any of them.
@@ -103,7 +106,7 @@ interface Instance {
 	read: InputReader;
 }
 
-/** Ticks recompute an older bar in place when at most this many rows follow its chunk's start. */
+/** Most rows a correction of an older bar recomputes in place; past that the background does it. */
 const SYNC_ROWS = 4 * CHUNK_ROWS;
 /** Rows let go under the memory limit that a recomputation asks for ahead of where it reads. */
 const FETCH_AHEAD = 16 * CHUNK_ROWS;
@@ -340,6 +343,8 @@ export class IndicatorEngine {
 				runner: null,
 				job: null,
 				changed: Infinity,
+				changedEnd: -Infinity,
+				tailChanged: false,
 				outdated: false,
 				read: (input, from, to, out, offset) => this._readInput(created, input, from, to, out, offset),
 			};
@@ -481,12 +486,43 @@ export class IndicatorEngine {
 	}
 
 	/**
-	 * Bars were removed at either end of the main timeline; the other bars keep their indexes. Every
-	 * value is recomputed, and the live values stay until then.
+	 * Bars were removed at either end of the main timeline; the other bars keep their indexes. The
+	 * values of the bars left are cut out of the live ones.
+	 *
+	 * After a removal at the end they are right as they are, and only the state behind the bar that is
+	 * now the last one is computed again. `specs` gets that bar, for the last-value label. After a
+	 * removal at the head they are recomputed in the background from the new first bar on, as far as
+	 * the bars removed reach: the same work as after a prepend.
 	 */
-	public rowsRemoved(): void {
+	public rowsRemoved(specs: PatchSpecs | number[]): void {
+		const first = this._host.first();
+		const end = this._host.end();
 		for (const instance of this._instances) {
-			this._schedule(instance, NaN);
+			const { store, runner } = instance;
+			if (instance.job !== null || instance.outdated || store === null || runner === null) {
+				this._schedule(instance, NaN);
+				continue;
+			}
+			const atEnd = store.end > end;
+			const last = end - 1;
+			if (atEnd && !(this._held(instance, runner.rewindFrom(last), end) && runner.rewind(last))) {
+				this._schedule(instance, NaN);
+				continue;
+			}
+			store.truncate(first, end);
+			instance.pyramid.truncate(first, end);
+			if (atEnd) {
+				this._advance(runner, store, end);
+				this._refreshLevels(instance.pyramid, store, last, end);
+				for (const series of instance.outputs) {
+					specs.push(series, 0, last, 1, 1);
+				}
+			}
+			runner.cut(first);
+			if (!atEnd) {
+				this._refreshLevels(instance.pyramid, store, first, first + 1);
+				this._schedule(instance, first);
+			}
 		}
 	}
 
@@ -495,6 +531,18 @@ export class IndicatorEngine {
 		for (const instance of this._instances) {
 			if (instance.inputs.some((input, i) => input.series === series && instance.sources[i] === null)) {
 				this._schedule(instance, NaN);
+			}
+		}
+	}
+
+	/**
+	 * History was prepended to a series other than the main one: the values it has on main rows before
+	 * `unchanged` changed, and its readers recompute as after a prepend to the main series.
+	 */
+	public seriesPrepended(series: number, unchanged: number): void {
+		for (const instance of this._instances) {
+			if (instance.inputs.some((input, i) => input.series === series && instance.sources[i] === null)) {
+				this._schedule(instance, unchanged);
 			}
 		}
 	}
@@ -518,61 +566,165 @@ export class IndicatorEngine {
 	 * current but get no specs.
 	 */
 	public ticks(endBefore: number, specs: PatchSpecs | number[], levels = ALL_LEVELS): void {
-		const host = this._host;
-		const end = host.end();
+		const end = this._host.end();
+		// Rows before this one are committed, and a change there is a correction. The others are the bar
+		// still forming, and new bars, which are new input rows for every instance.
+		const forming = endBefore - 1;
 		for (const instance of this._instances) {
-			instance.changed = Infinity;
-			// New bars are new input rows for every instance.
-			let from = end > endBefore ? endBefore : Infinity;
+			// The input rows changed: committed ones as one range, and whether any other did.
+			let from = Infinity;
+			let to = -Infinity;
+			let tail = end > endBefore;
 			const { inputs, sources } = instance;
 			for (let i = 0; i < inputs.length; i++) {
 				const source = sources[i];
 				if (source === undefined || source === null) {
-					const runs = host.runs(inputs[i]!.series);
+					const runs = this._host.runs(inputs[i]!.series);
 					for (let r = 0; r < runs.length; r += 2) {
-						if (runs[r]! < from) {
-							from = runs[r]!;
+						if (runs[r]! < forming) {
+							from = Math.min(from, runs[r]!);
+							to = Math.max(to, Math.min(runs[r + 1]!, forming));
 						}
+						tail ||= runs[r + 1]! > forming;
 					}
-				} else if (source.changed < from) {
-					from = source.changed;
+				} else {
+					from = Math.min(from, source.changed);
+					to = Math.max(to, source.changedEnd);
+					tail ||= source.tailChanged;
 				}
 			}
-			if (from >= end) {
+			instance.changed = Infinity;
+			instance.changedEnd = -Infinity;
+			instance.tailChanged = false;
+			if (from === Infinity && !tail) {
 				continue;
 			}
-			const job = instance.job;
-			const runner = instance.runner;
-			if (job !== null && job.runner !== null && from < (job.to === Infinity ? job.runner.position : job.to)) {
+			const { job, runner, store } = instance;
+			if (
+				job !== null &&
+				job.runner !== null &&
+				Math.min(from, forming) < (job.to === Infinity ? job.runner.position : job.to)
+			) {
 				// Rows the job has computed changed under it.
 				this._schedule(instance, NaN);
 				continue;
 			}
-			if (runner === null || instance.store === null) {
+			if (runner === null || store === null) {
 				continue;
 			}
-			if (from < runner.position) {
-				// A correction of a committed row, recomputed here if it is recent and its rows are all held.
-				const start = (from >> CHUNK_SHIFT) << CHUNK_SHIFT;
-				if (
-					job !== null ||
-					instance.outdated ||
-					end - start > SYNC_ROWS ||
-					!host.ensure(start, end, start) ||
-					!runner.rewind(from)
-				) {
+			if (runner.position !== forming) {
+				// The live values are of a longer timeline, and what recomputes them after the removal is
+				// still pending, unless it was given up.
+				if (job === null) {
+					this._schedule(instance, NaN);
+				}
+				continue;
+			}
+			if (from < forming) {
+				const stop = job !== null || instance.outdated ? NaN : this._correct(instance, runner, store, from, to);
+				if (stop !== stop) {
 					this._schedule(instance, NaN);
 					continue;
 				}
-			} else {
-				from = Math.min(from, runner.position);
+				if (stop === forming) {
+					// It reached the state the forming bar starts from.
+					tail = true;
+				} else {
+					instance.changed = from;
+					instance.changedEnd = stop;
+					this._changedRows(instance, store, from, stop, specs, levels);
+				}
 			}
-			this._advance(runner, instance.store, end);
-			instance.changed = from;
-			this._refreshLevels(instance.pyramid, instance.store, from, end);
-			this._ensureLevels(instance.pyramid, instance.store);
-			this._specs(instance, from, end, specs, levels);
+			if (tail) {
+				instance.tailChanged = true;
+				this._advance(runner, store, end);
+				if (from < forming && instance.changed === Infinity) {
+					instance.changed = from;
+					instance.changedEnd = forming;
+					this._changedRows(instance, store, from, end, specs, levels);
+				} else {
+					this._changedRows(instance, store, forming, end, specs, levels);
+				}
+			}
 		}
+	}
+
+	/** Rebuilds the buckets of live rows `[from, to)` a tick batch changed, and adds their patch specs. */
+	private _changedRows(
+		instance: Instance,
+		store: ChunkedStore,
+		from: number,
+		to: number,
+		specs: PatchSpecs | number[],
+		levels: number,
+	): void {
+		this._refreshLevels(instance.pyramid, store, from, to);
+		this._ensureLevels(instance.pyramid, store);
+		this._specs(instance, from, to, specs, levels);
+	}
+
+	/**
+	 * Recomputes the live rows that a correction of committed input rows `[from, to)` changes, from the
+	 * start of their chunk to the first boundary behind them where the computation is back in the state
+	 * it had: from there on it would give the same rows again. Returns that row, or the position when
+	 * it got there first, and NaN when the correction is left to the background: rows it reads were let
+	 * go, or `SYNC_ROWS` were not enough. The live values are then as they were.
+	 */
+	private _correct(instance: Instance, runner: Runner, store: ChunkedStore, from: number, to: number): number {
+		const position = runner.position;
+		if (!this._held(instance, runner.rewindFrom(from), Math.min(position, chunkCeil(from + 1)))) {
+			return NaN;
+		}
+		const live = runner.snapshot();
+		if (!runner.rewind(from)) {
+			return NaN;
+		}
+		const start = runner.position;
+		const outputs = runner.outputs;
+		// Rows are kept aside until it is known how far they reach: nothing is shown half recomputed.
+		const slices: Float64Array[] = [];
+		const write = (): void => {
+			let at = start;
+			for (const slice of slices) {
+				const rows = slice.length / outputs;
+				store.write(slice, rows, 0, rows, at);
+				at += rows;
+			}
+		};
+		for (;;) {
+			const row = runner.position;
+			if (runner.matches(runner, to)) {
+				runner.restore(live, position);
+				write();
+				return row;
+			}
+			const next = Math.min(position, chunkCeil(row + 1));
+			if (row - start >= SYNC_ROWS || !this._held(instance, row, next)) {
+				// The checkpoints passed describe the corrected rows by now. The recomputation this leads to
+				// brings its own, and until then none is used (see `outdated` for one that is given up).
+				runner.restore(live, position);
+				return NaN;
+			}
+			const rows = runner.step(position);
+			if (next === position) {
+				// The usual correction, of a bar in the last chunk, comes here at once.
+				write();
+				this._put(runner, store, row, position);
+				return position;
+			}
+			const slice = new Float64Array(rows * outputs);
+			for (let o = 0; o < outputs; o++) {
+				const at = o * runner.stride + runner.lookback;
+				slice.set(runner.results.subarray(at, at + rows), o * rows);
+			}
+			slices.push(slice);
+		}
+	}
+
+	/** Whether the rows `[from, to)` an instance reads of series are in memory. Asks for none. */
+	private _held(instance: Instance, from: number, to: number): boolean {
+		// The outputs of other indicators are never let go.
+		return !instance.sources.includes(null) || this._host.ensure(from, to, from);
 	}
 
 	// Background work
@@ -786,7 +938,7 @@ export class IndicatorEngine {
 				return;
 			}
 			const from = runner.position;
-			if (from >= job.converge && runner.matches(instance.runner!)) {
+			if (runner.matches(instance.runner!, job.converge)) {
 				// From here on the rows are the live ones: splice those before.
 				const rows = from - runner.first;
 				const values = new Float64Array(rows * outputs);

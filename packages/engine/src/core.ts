@@ -37,6 +37,7 @@ import {
 	valueColumnCount,
 } from './protocol.js';
 import { LINE_AGGREGATES, OHLCV_AGGREGATES, Pyramid, TIME_AGGREGATES, aggregate, storeBuckets } from './pyramid.js';
+import { type Runs, markDirty, mergeRuns } from './runs.js';
 import { ANCHOR_SHIFT, ChunkedStore, SUMMARY_BYTES } from './store.js';
 
 /** Rows of the main timeline a bulk level-of-detail build handles between two yields. */
@@ -64,7 +65,7 @@ const APPLY = 0;
 const WAIT = 1;
 const REFUSE = 2;
 
-interface SeriesState {
+interface SeriesState extends Runs {
 	readonly id: number;
 	readonly kind: SeriesKind;
 	readonly store: ChunkedStore;
@@ -961,8 +962,11 @@ export class EngineCore {
 				const lo = Math.max(main.first, this._mainIndex(store.firstTime()));
 				const hi = this._mainIndex(oldFirstTime) + 1;
 				yield* this._refreshSliced(state.pyramid, state, lo, hi);
+				if (hi > lo) {
+					// Main rows from `hi` on hold the bars they held, as old rows do after a main prepend.
+					this._indicators.seriesPrepended(state.id, hi);
+				}
 			}
-			this._indicators.seriesChanged(state.id);
 			event.stale = true;
 		}
 	}
@@ -1050,6 +1054,10 @@ export class EngineCore {
 				continue;
 			}
 			this._tick(state, data, offset + 1, seq, i, event, null);
+			if ((i & CHUNK_MASK) === CHUNK_MASK) {
+				// A gap filled with updates can be as long as a history, and is sliced like one.
+				yield;
+			}
 		}
 		this._endChanges(event, true);
 		if (this._busyWaiting()) {
@@ -1235,6 +1243,9 @@ export class EngineCore {
 			return;
 		}
 		const series = this._series;
+		for (const state of series.values()) {
+			mergeRuns(state);
+		}
 		const endBefore = this._changeEnd;
 		const end = main.store.end;
 		this._refreshRuns(this._time, null, main.runs);
@@ -2224,12 +2235,14 @@ export class EngineCore {
 		if (plan.mode === 'middle') {
 			this._rebase(event);
 		} else {
-			// Indexes stay, but the first or the last bars are gone: every indicator is computed again
-			// over what is left (one that reads only other series too, since the timeline starts or ends
-			// elsewhere), and its values stay on screen until then.
-			this._indicators.rowsRemoved();
-			// They start over, and the rows they were reading may be among those removed: the next
-			// command would look for chunks that are gone.
+			// Indexes stay, but the first or the last bars are gone: every indicator is computed again as
+			// far as that changes it (one that reads only other series too, since the timeline starts or
+			// ends elsewhere).
+			this._specs.clear();
+			this._indicators.rowsRemoved(this._specs);
+			this._emit(event);
+			// Recomputations start over, and the rows they were reading may be among those removed: the
+			// next command would look for chunks that are gone.
 			this._readFrom = NaN;
 			this._readTo = NaN;
 		}
@@ -2260,9 +2273,9 @@ export class EngineCore {
 
 	/** Cuts every level of every pyramid to the buckets of main rows `[first, end)`. */
 	private _truncateLevels(first: number, end: number): void {
-		truncatePyramid(this._time, first, end);
+		this._time.truncate(first, end);
 		for (const state of this._series.values()) {
-			truncatePyramid(state.pyramid, first, end);
+			state.pyramid.truncate(first, end);
 		}
 	}
 
@@ -3603,30 +3616,6 @@ function bars(times: readonly number[]): Float64Array {
 	return data;
 }
 
-function markDirty(state: SeriesState, index: number): void {
-	const runs = state.runs;
-	// Ticks nearly always touch the run touched last, so that one is tried first.
-	let r = state.run;
-	if (r >= runs.length || index < runs[r]! - 1 || index > runs[r + 1]!) {
-		for (r = 0; r < runs.length; r += 2) {
-			if (index >= runs[r]! - 1 && index <= runs[r + 1]!) {
-				break;
-			}
-		}
-		if (r >= runs.length) {
-			runs.push(index, index + 1);
-			state.run = r;
-			return;
-		}
-		state.run = r;
-	}
-	if (index < runs[r]!) {
-		runs[r] = index;
-	} else if (index >= runs[r + 1]!) {
-		runs[r + 1] = index + 1;
-	}
-}
-
 /** Counts `count` rows of series `series` that were not applied, in all and for the series. */
 function reject(event: EngineEvent, series: number, count: number): void {
 	if (count <= 0) {
@@ -3731,14 +3720,6 @@ function evictedRows(store: ChunkedStore, from: number, to: number): number {
 		}
 	}
 	return rows;
-}
-
-/** Cuts every level of a pyramid to the buckets of main rows `[first, end)`. */
-function truncatePyramid(pyramid: Pyramid, first: number, end: number): void {
-	for (let level = 1; level <= pyramid.levels.length; level++) {
-		const shift = levelShift(level);
-		pyramid.levels[level - 1]!.truncate(first >> shift, ((end - 1) >> shift) + 1);
-	}
 }
 
 /** Removes the entries of a list that match, keeping the order of the others. */

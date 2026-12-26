@@ -42,6 +42,9 @@ interface Held {
 }
 
 const NO_TRANSFER: ArrayBuffer[] = [];
+/** Numbers the buffer of ticks starts with, and the most it keeps once they are sent: 14 and 224 KB. */
+const TICK_BUFFER = TICK_STRIDE * 256;
+const TICK_BUFFER_KEPT = TICK_STRIDE * 4096;
 /**
  * How long to wait before asking again for the engine's code for this thread, in milliseconds. A
  * network that failed the worker's file may well fail this one, and be back a moment later.
@@ -78,7 +81,7 @@ export class EngineClient {
 	/** `seq` of the last command that changes data. */
 	private _dataSeq = 0;
 	private _nextSeries = 1;
-	private _ticks = new Float64Array(TICK_STRIDE * 256);
+	private _ticks = new Float64Array(TICK_BUFFER);
 	private _tickCount = 0;
 	private _flushQueued = false;
 	private _destroyed = false;
@@ -392,6 +395,10 @@ export class EngineClient {
 		}
 		this._tickCount = 0;
 		const data = this._ticks.slice(0, count * TICK_STRIDE);
+		if (this._ticks.length > TICK_BUFFER_KEPT) {
+			// Grown by a burst, such as a history handed over as updates, which may never come again.
+			this._ticks = new Float64Array(TICK_BUFFER);
+		}
 		const seq = ++this._seq;
 		this._dataSeq = seq;
 		this._post({ type: 'ticks', seq, count, data }, [data.buffer]);

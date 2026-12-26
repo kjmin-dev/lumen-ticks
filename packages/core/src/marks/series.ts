@@ -48,6 +48,7 @@ import {
 	priceExtent,
 	quantize,
 	scatterCellArea,
+	scatterCellStrip,
 	slotColors,
 } from './render.js';
 import { DensityScale, SizeExtent, exactDensities, hitScatter, hitScatterCells } from './scatter-style.js';
@@ -60,7 +61,7 @@ import {
 	type MarkRendererStatus,
 	type MarkRendererReason,
 } from './backend.js';
-import { GlMarkClient } from './gl/renderer.js';
+import { LazyGlClient } from './gl-client.js';
 import type { TimeMap } from './time-map.js';
 import { MarksWindow } from './window.js';
 
@@ -259,7 +260,7 @@ export abstract class MarkSeries {
 	public readonly timeline: MarksTimeline | null;
 	public readonly surface: CanvasMarkBackend;
 	private readonly _gpu = new MarkGpuClient();
-	private readonly _gl: GlMarkClient;
+	private readonly _gl: LazyGlClient;
 	private _effective: MarkRendererStatus['path'] = 'canvas2d';
 	private _reason: MarkRendererReason | null = null;
 	private _peakBytes = 0;
@@ -332,7 +333,11 @@ export abstract class MarkSeries {
 		this.timeline = timeline;
 		this.engineId = host.engine()?.addMarks(type, datafeed !== null, timeline ?? undefined) ?? -1;
 		this.surface = new CanvasMarkBackend(host.document());
-		this._gl = new GlMarkClient(host.document(), this._invalidateBackend);
+		this._gl = new LazyGlClient(host.document(), this._invalidateBackend);
+		if (host.markRenderer() !== 'canvas2d') {
+			// Now rather than at the first frame: the data takes a moment to arrive as well.
+			this._gl.start();
+		}
 	}
 
 	// API
@@ -494,6 +499,10 @@ export abstract class MarkSeries {
 			bytes: (this._gpu.backend?.bytes ?? 0) + this._gl.bytes,
 			peakBytes: this._peakBytes,
 		};
+	}
+	/** Whether the renderer's code is on its way: the series is drawn again once it is there. */
+	public get rendererLoading(): boolean {
+		return this._gl.loading;
 	}
 	/**
 	 * Internal, read by the benchmark harness: what the WebGL2 renderer drew a heatmap from last,
@@ -875,6 +884,7 @@ export class ScatterSeries extends MarkSeries implements ScatterSeriesApi {
 	private readonly _densityScale = new DensityScale();
 	private readonly _densityMapping: ValueMapping = { min: 0, factor: 1, log: false };
 	private readonly _hit = { row: -1, density: 0 };
+	private readonly _strip = { left: 0, from: 0 };
 
 	public constructor(
 		host: MarkSeriesHost,
@@ -968,15 +978,14 @@ export class ScatterSeries extends MarkSeries implements ScatterSeriesApi {
 	}
 
 	/**
-	 * At a coarse level a patch changes cells drawn before, which an overwrite cannot take back. In
-	 * density mode a patch can only add points to what was summed: one that changed rows summed
-	 * before has the densities summed again.
+	 * In density mode a patch can only add points to what was summed: one that changed rows summed
+	 * before, as it does at a coarse level, has the densities summed again.
 	 */
 	protected override _patchesRedraw(): boolean {
 		const window = this.window;
 		return (
-			window.level > 0 ||
-			((this.seriesOptions as ScatterOptions).colorBy === 'density' && window.dirtyFrom < this._densityRows)
+			(this.seriesOptions as ScatterOptions).colorBy === 'density' &&
+			(window.level > 0 || window.dirtyFrom < this._densityRows)
 		);
 	}
 
@@ -1207,14 +1216,46 @@ export class ScatterSeries extends MarkSeries implements ScatterSeriesApi {
 			return;
 		}
 		this._density = EMPTY_DENSITY;
-		this._drawRows(map, from, to, this._box);
+		this._writeRows(map, from, to, this._box);
 	}
 
 	protected _drawRows(map: TimeMap, from: number, to: number, box: PixelBox): void {
 		if ((this.seriesOptions as ScatterOptions).colorBy === 'density') {
 			this._densityPatch(map, from, to, box);
-			return;
+		} else if (this.window.level > 0) {
+			this._cellPatch(map, from, box);
+		} else {
+			this._writeRows(map, from, to, box);
 		}
+	}
+
+	/**
+	 * Draws the strip of the pane a patch of a coarse level changed (`scatterCellStrip`): cells drawn
+	 * before may have grown or changed color, which writing over them would not take back.
+	 */
+	private _cellPatch(map: TimeMap, dirty: number, box: PixelBox): void {
+		const window = this.window;
+		const surface = this.surface;
+		const halfStep = window.timeStep * 0.5;
+		const first = window.lowerBound(this.viewFrom - halfStep);
+		const to = Math.max(first, window.upperBound(this.viewTo + halfStep));
+		this._marks = to - first;
+		const strip = this._strip;
+		const largest = this._largest(this._host.pixelRatio());
+		const shift = this._prepare();
+		scatterCellStrip(window.time, window.timeStep, dirty, first, to, map, shift, largest, surface.width, strip);
+		const cleared = { ...surface.box, left: Math.max(surface.box.left, strip.left) };
+		for (let x = cleared.left; x < cleared.right; x++) {
+			surface.pixels.fill(0, x * surface.height + cleared.top, x * surface.height + cleared.bottom);
+		}
+		this._writeRows(map, strip.from, to, box);
+		if (cleared.right > cleared.left) {
+			growBox(box, cleared);
+		}
+	}
+
+	/** Writes rows `[from, to)` over the picture; `box` gets the pixels written. */
+	private _writeRows(map: TimeMap, from: number, to: number, box: PixelBox): void {
 		const shift = this._prepare();
 		const window = this.window;
 		const surface = this.surface;
