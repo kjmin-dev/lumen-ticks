@@ -501,8 +501,8 @@ async function check(
 					price[i] = 70 + (25 * seed) / 4294967296;
 					value[i] = i % 100;
 				}
-				// A distant price outlier keeps the coarse price bins wider than the visible scale.
-				price[0] = 1e5;
+				// One price in fifty far away keeps the coarse price bins wider than the visible scale.
+				for (let i = 0; i < n; i += 50) price[i] = 1e5;
 				s.scatter.applyOptions({ autoscale: false });
 				s.scatter.setData({ time, price, value });
 				s.chart.priceScale().applyOptions({ mode: 'normal' });
