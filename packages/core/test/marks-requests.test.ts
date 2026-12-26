@@ -138,6 +138,31 @@ describe('a window of marks whose messages take their time', () => {
 		seedTimeout(seeds, 200),
 	);
 
+	it('holds the columns around a view that follows the last one, not all that came since', () => {
+		const link = new Link();
+		const columns = (first: number, count: number): HeatmapColumns => ({
+			kind: 'heatmap',
+			count,
+			rows: ROWS,
+			priceStart: 0,
+			priceStep: 1,
+			time: Float64Array.from({ length: count }, (_, i) => first + i),
+			values: Float32Array.from({ length: count * ROWS }, (_, i) => (first * ROWS + i) % 1009),
+		});
+		link.change({ op: 'set', data: columns(0, 400) });
+		link.settle(300, 400);
+		const slack = 65_536 / ROWS;
+		let most = 0;
+		for (let last = 400; last < 60_000; last += 400) {
+			link.change({ op: 'append', data: columns(last, 400) });
+			link.settle(last + 300, last + 400);
+			most = Math.max(most, link.window.count);
+		}
+		expectRows(link);
+		expect(link.window.level).toBe(0);
+		expect(most).toBeLessThan(slack * 1.1);
+	});
+
 	it('ends with the data set last, whatever was asked for and answered before', () => {
 		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
 			const next = random(seed);

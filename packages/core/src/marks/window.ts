@@ -2,8 +2,13 @@ import type { MarksRequest, MarksUpdate } from '@lumen-ticks/engine';
 
 /** A request without an answer is given up after this long, so a failed command cannot stall a series. */
 const REQUEST_TIMEOUT_MS = 2000;
-/** Rows a window may gain through patches, beyond half again its size, before it is asked for anew. */
+/**
+ * Points, or cells of a heatmap, a window may gain through patches, beyond half again the rows it was
+ * sent, before it is asked for anew.
+ */
 const GROWTH_SLACK = 65_536;
+/** Columns of a heatmap that slack is at least, however many cells they have. */
+const GROWTH_COLUMNS = 64;
 
 /**
  * The main thread's copy of one level of a marks series around the view: the rows the engine sent
@@ -72,7 +77,8 @@ export class MarksWindow {
 	private _coveredTo = Number.NaN;
 	private _step = 0;
 	private _priceStepAsked = 0;
-	private _countAtReply = 0;
+	/** Rows of the last answer that sent any: the window's others came with patches. */
+	private _countSent = 0;
 
 	/** True while a request is out. */
 	public get loading(): boolean {
@@ -164,7 +170,6 @@ export class MarksWindow {
 			this._priceStepAsked = this._pendingPriceStep;
 			const range = this._describe(update);
 			if (update.kept === true) {
-				this._countAtReply = this.count;
 				return range;
 			}
 			this.generation = update.generation;
@@ -181,7 +186,7 @@ export class MarksWindow {
 			this.offsets = update.offsets;
 			this.lengths = update.lengths;
 			this.starts = this.offsets.length > 0 ? prefix(update.lengths, update.count) : EMPTY_STARTS;
-			this._countAtReply = update.count;
+			this._countSent = update.count;
 			this.version++;
 			this.revision++;
 			this.clearDirty();
@@ -362,10 +367,13 @@ export class MarksWindow {
 			to + span / 4 <= this._coveredTo &&
 			!zoomed(this._step, step) &&
 			!zoomed(this._priceStepAsked, priceStep) &&
-			this.count <= this._countAtReply * 1.5 + GROWTH_SLACK
+			!this._grown()
 		) {
 			return null;
 		}
+		// Rows to be replaced are not named. The engine leaves rows that hold what the view needs where they
+		// are, and those of a view that follows the last row do, with all that came since.
+		const replace = this._stale || this._grown();
 		this._loading = true;
 		this._pendingFrom = from - span * margin;
 		this._pendingTo = to + span * margin;
@@ -377,11 +385,16 @@ export class MarksWindow {
 			step,
 			priceStep,
 			limit,
-			generation: this._stale ? -1 : this.generation,
-			heldLevel: this._stale ? -1 : this.level,
+			generation: replace ? -1 : this.generation,
+			heldLevel: replace ? -1 : this.level,
 			heldStart: this.start,
 			heldEnd: this.start + this.count,
 		};
+	}
+
+	/** Whether patches grew the window by half, and by `GROWTH_SLACK` points or cells. */
+	private _grown(): boolean {
+		return this.count > this._countSent * 1.5 + Math.max(GROWTH_COLUMNS, GROWTH_SLACK / this.rows);
 	}
 
 	/** First held row whose time is not before `time`, as an index into the buffers. */

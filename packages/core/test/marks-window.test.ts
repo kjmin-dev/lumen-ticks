@@ -247,6 +247,27 @@ describe('MarksWindow', () => {
 		const time = new Float64Array(many).map((_, i) => 30 + i);
 		window.apply(update({ start: 2, total: many + 2, time, price: time }));
 		expect(window.count).toBe(many + 2);
+		// An answer in between that left the rows as they are does not count as rows sent.
+		window.retry();
+		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).not.toBeNull();
+		window.sent(6, 0);
+		window.apply(update({ request: 6, kept: true, start: 0, count: many + 2, total: many + 2 }));
+		// The rows held are not named: the engine sends those around the view, not all that came.
+		const request = window.plan(0, 100, 1, 0, 1000, 1, 0)!;
+		expect([request.generation, request.heldLevel]).toEqual([-1, -1]);
+	});
+
+	it('counts the growth of a heatmap in cells', () => {
+		const rows = 1000;
+		const window = held({ rows, time: Float64Array.from({ length: 10 }, (_, i) => i), total: 10 });
+		const grow = (columns: number): void => {
+			const start = window.count;
+			const time = Float64Array.from({ length: columns }, (_, i) => start + i);
+			window.apply(update({ rows, start, total: start + columns, time }));
+		};
+		grow(60);
+		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).toBeNull();
+		grow(30);
 		expect(window.plan(0, 100, 1, 0, 1000, 1, 0)).not.toBeNull();
 	});
 });
