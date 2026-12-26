@@ -6,6 +6,7 @@ import {
 	EngineCore,
 	type EngineEvent,
 	type IndicatorDefinition,
+	type IndicatorEngine,
 	type IndicatorInputRef,
 	SOURCE_COLUMNS,
 	computeIndicator,
@@ -651,6 +652,28 @@ describe('indicator engine', () => {
 		expect(got[0]![25]).toBeNaN();
 		// The engine takes column numbers: a line has none of these, and the chart asks for its value.
 		expect(block(event, 201).every(value => value !== value)).toBe(true);
+	});
+
+	it('gives a module the name of a built-in, but not that of another module', () => {
+		const { core, model, added } = loaded(300, [
+			{ definition: definition('sma'), values: { period: 5 }, inputs: ['close'] },
+		]);
+		const engine = (core as unknown as { _indicators: IndicatorEngine })._indicators;
+		const own = { ...definition('ema'), name: 'sma' };
+		expect(engine.register({ default: own }).map(info => info.name)).toEqual(['sma']);
+		// The one there goes on as it was, also with another parameter.
+		const { id, outputs, spec } = added[0]!;
+		const inputs = [{ series: MAIN, column: 4 }];
+		spec.values = { period: 7 };
+		run(core, { type: 'indicator', id, name: 'sma', params: [7], inputs, outputs });
+		drain(core);
+		expect(checkRaw(core, model, added)).toBeNull();
+		// A new one is the module's.
+		added.push({ spec: { definition: own, values: { period: 7 }, inputs: ['close'] }, id: 900, outputs: [901] });
+		run(core, { type: 'indicator', id: 900, name: 'sma', params: [7], inputs, outputs: [901] });
+		drain(core);
+		expect(checkRaw(core, model, added)).toBeNull();
+		expect(() => engine.register({ default: { ...own } })).toThrow(/already registered/);
 	});
 
 	it('reports a plugin that fails to load', async () => {

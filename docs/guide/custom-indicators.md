@@ -32,6 +32,9 @@ await chart.registerIndicators(new URL('./my-indicators.js', import.meta.url));
 candles.addIndicator('momentum', { params: { period: 14 } });
 ```
 
+An indicator with the name of a built-in takes its place on that chart, so one of your own keeps
+working when a later version brings a built-in of the same name. Two modules cannot share a name.
+
 The contract (`IndicatorKernel`, `IndicatorDefinition`) is documented in the types. A cumulative
 kernel (the default) keeps its running values in `state`, which is zeros on a fresh start; a
 `windowed` one must rebuild its state from the carry rows after a reset, which lets the engine

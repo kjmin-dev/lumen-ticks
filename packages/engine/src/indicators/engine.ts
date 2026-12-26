@@ -315,7 +315,9 @@ export class IndicatorEngine {
 		inputs: IndicatorInputRef[],
 		outputs: number[],
 	): void {
-		const definition = this._definitions.get(name);
+		let instance = this._instances.find(entry => entry.id === id);
+		// An instance keeps its definition, also when a module has taken the name of a built-in since.
+		const definition = instance?.definition.name === name ? instance.definition : this._definitions.get(name);
 		if (definition === undefined) {
 			throw new Error(`Unknown indicator "${name}"`);
 		}
@@ -329,7 +331,6 @@ export class IndicatorEngine {
 			values[param.name] = params[i] ?? param.default;
 		});
 		const resolved = resolveParams(definition.params, values);
-		let instance = this._instances.find(entry => entry.id === id);
 		if (instance === undefined) {
 			const created: Instance = {
 				id,
@@ -414,7 +415,11 @@ export class IndicatorEngine {
 		);
 	}
 
-	/** Registers the definitions a plugin module exports. Throws if one is malformed or its name is taken. */
+	/**
+	 * Registers the definitions a plugin module exports. Throws if one is malformed or has the name of
+	 * another module's. The name of a built-in is free to take: otherwise every built-in added later
+	 * would break the applications that have an indicator of that name.
+	 */
 	public register(module: unknown): IndicatorInfo[] {
 		const exports = module as { default?: unknown; indicators?: unknown };
 		const value = exports.indicators ?? exports.default;
@@ -427,7 +432,7 @@ export class IndicatorEngine {
 			}
 			const definition = entry as IndicatorDefinition;
 			const existing = this._definitions.get(definition.name);
-			if (existing !== undefined && existing !== definition) {
+			if (existing !== undefined && existing !== definition && !BUILTIN_INDICATORS.includes(existing)) {
 				throw new Error(`An indicator named "${definition.name}" is already registered`);
 			}
 			definitions.push(definition);
