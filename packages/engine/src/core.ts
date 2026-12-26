@@ -917,8 +917,8 @@ export class EngineCore {
 			let valid = to;
 			for (let i = from; i < to; i++) {
 				const time = data[i]!;
-				// Written this way so a NaN time fails too.
-				if (!(time > previous)) {
+				// Written this way so a NaN time fails too. After an infinite one no bar could follow.
+				if (!(time > previous && time < Infinity)) {
 					valid = i;
 					break;
 				}
@@ -979,7 +979,7 @@ export class EngineCore {
 			let valid = from;
 			for (let i = to - 1; i >= from; i--) {
 				const time = data[i]!;
-				if (!(time < next)) {
+				if (!(time < next && time > -Infinity)) {
 					valid = i + 1;
 					break;
 				}
@@ -1044,7 +1044,8 @@ export class EngineCore {
 				state = series.get(tickSeries);
 			}
 			const time = data[offset + 1]!;
-			if (state === undefined || time !== time) {
+			// No bar comes after an infinite time: taken in, it would have every later bar refused.
+			if (state === undefined || !Number.isFinite(time)) {
 				reject(event, tickSeries, 1);
 				continue;
 			}
