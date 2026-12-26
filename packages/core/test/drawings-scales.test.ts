@@ -51,6 +51,29 @@ describe('drawings on price scales', () => {
 		expect(t.chart.drawings().hitTest(x(t, 925), scale.priceToCoordinate(100)!)).toBe(fib);
 	});
 
+	it('draws and moves a vertical line at a price a logarithmic scale cannot show', async () => {
+		await chart({ priceScale: { mode: 'logarithmic' } });
+		const drawings = t.chart.drawings();
+		const drawing = drawings.add({ type: 'verticalLine', points: [{ time: 950 * MINUTE, price: 0 }] });
+		await t.settle();
+		t.clearCalls();
+		drawing.applyOptions({ color: '#ff0000' });
+		await t.settle();
+		expect(t.drawingsLayer.filter(call => call.name === 'stroke' && call.strokeStyle === '#ff0000').length).toBe(1);
+		expect(drawings.hitTest(x(t, 950), 100)).toBe(drawing);
+		t.pointer('pointerdown', x(t, 950), 100);
+		t.runFrames();
+		t.pointer('pointermove', x(t, 960), 110);
+		t.runFrames();
+		t.pointer('pointerup', x(t, 960), 110);
+		t.runFrames();
+		expect(drawing.points()).toEqual([{ time: 960 * MINUTE, price: 0 }]);
+		// Any other drawing needs its price to have a place.
+		const level = drawings.add({ type: 'horizontalLine', points: [{ time: 950 * MINUTE, price: 0 }] });
+		await t.settle();
+		expect((level as unknown as Drawing).onScreen).toBe(false);
+	});
+
 	it('maps prices with the base of a percentage scale, which moves with the view', async () => {
 		await chart({ priceScale: { mode: 'percentage' } });
 		const scale = t.chart.priceScale();

@@ -433,10 +433,14 @@ export class Drawing implements PanePrimitive, DrawingApi {
 		const g = this.geometry;
 		for (let k = 0; k < count; k++) {
 			g[G_POINTS + 2 * k] = view.logicalToX(logical[k]!);
-			const y = view.priceToY(this.prices[k]!);
+			let y = view.priceToY(this.prices[k]!);
 			if (y !== y) {
-				empty(bounds);
-				return;
+				if (type !== 'verticalLine') {
+					empty(bounds);
+					return;
+				}
+				// It stands at a time whatever its price is, also one a logarithmic scale cannot show.
+				y = view.height / 2;
 			}
 			g[G_POINTS + 2 * k + 1] = y;
 		}

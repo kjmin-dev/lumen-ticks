@@ -896,7 +896,11 @@ export class Drawings implements DrawingsApi, DrawingOwner {
 					}
 					times.estimate(time, bar);
 				}
-				const price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
+				let price = view.yToPrice(view.priceToY(this._startPrices[k]!) + dy);
+				if (price !== price && drawing.type === 'verticalLine') {
+					// Drawn without its price, which its scale cannot show.
+					price = this._startPrices[k]!;
+				}
 				if (time !== time || price !== price) {
 					// All points move or none does, or the drawing would change its shape.
 					return;
