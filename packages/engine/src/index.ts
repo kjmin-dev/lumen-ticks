@@ -38,6 +38,7 @@ export {
 	BUILTIN_INDICATORS,
 	atr,
 	bollinger,
+	cci,
 	ema,
 	highest,
 	lowest,

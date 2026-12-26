@@ -2,6 +2,7 @@ import type { IndicatorDefinition, IndicatorParam } from './definition.js';
 import {
 	atrKernel,
 	bollingerKernel,
+	cciKernel,
 	emaKernel,
 	highestKernel,
 	lowestKernel,
@@ -16,6 +17,11 @@ import {
 
 function period(value: number): IndicatorParam {
 	return { name: 'period', default: value, min: 1, max: 100_000, integer: true };
+}
+
+/** A period whose every row takes a pass over its window. */
+function shortPeriod(value: number): IndicatorParam {
+	return { ...period(value), max: 10_000 };
 }
 
 const constant = (value: number) => (): number => value;
@@ -184,6 +190,18 @@ export const obv: IndicatorDefinition = {
 	warmup: constant(0),
 };
 
+export const cci: IndicatorDefinition = {
+	name: 'cci',
+	inputs: ['hlc3'],
+	outputs: [{ name: 'value', color: '#2962ff' }],
+	params: [shortPeriod(20)],
+	windowed: true,
+	kernel: cciKernel,
+	stateSize: constant(0),
+	lookback: window(0),
+	warmup: window(0),
+};
+
 /** Every built-in indicator, by name. */
 export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	sma,
@@ -198,4 +216,5 @@ export const BUILTIN_INDICATORS: readonly IndicatorDefinition[] = [
 	highest,
 	lowest,
 	obv,
+	cci,
 ];

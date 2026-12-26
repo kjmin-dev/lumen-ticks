@@ -54,6 +54,7 @@ the same bits as a full computation.
 | `highest`    | `high`                                   | `period` 20                            | `value`                       |
 | `lowest`     | `low`                                    | `period` 20                            | `value`                       |
 | `obv`        | `close`, `volume`                        |                                        | `value`                       |
+| `cci`        | `hlc3`                                   | `period` 20                            | `value`                       |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
@@ -73,6 +74,9 @@ values no longer depend on it, which takes a few milliseconds at most for those 
 exponential averages. `obv`, like `vwap` with `anchor: 0`, never forgets a bar: correcting one far back,
 removing the oldest or prepending history recomputes it over the whole history, in the background.
 That is about 10 ms for a million bars. Ticks cost the same as with any other.
+
+**CCI** is the distance of the typical price from its simple average, divided by 0.015 times the mean
+absolute deviation of the window. It has no value where the window is flat.
 
 ## Histograms of your own data
 

@@ -653,3 +653,39 @@ export function obvKernel(buffer: Float64Array, offset: number, length: number, 
 	state[1] = total;
 	state[2] = previous;
 }
+
+/**
+ * Commodity channel index: how far a value is from the simple average of its window, in units of
+ * 0.015 mean absolute deviations. Inputs: value (the typical price by default). Windowed and
+ * stateless: the deviations are from another average in every row, so each takes a pass over its
+ * window. Undefined where nothing deviates.
+ */
+export function cciKernel(
+	buffer: Float64Array,
+	offset: number,
+	length: number,
+	_state: Float64Array,
+	_carry: number,
+	params: Float64Array,
+): void {
+	const period = params[0]!;
+	const stride = buffer.length / 2;
+	for (let r = offset, end = offset + length; r < end; r++) {
+		const from = r - period + 1;
+		// Relative to a value of the window, equal values deviate by exactly 0.
+		const base = buffer[from]!;
+		let sum = 0;
+		for (let k = from; k <= r; k++) {
+			sum += buffer[k]! - base;
+		}
+		const mean = sum / period;
+		let deviation = 0;
+		for (let k = from; k <= r; k++) {
+			const d = buffer[k]! - base - mean;
+			// One instruction, where a comparison is a branch that prices mispredict.
+			deviation += Math.max(d, -d);
+		}
+		const value = (buffer[r]! - base - mean) / ((0.015 * deviation) / period);
+		buffer[stride + r] = value - value === 0 ? value : NaN;
+	}
+}

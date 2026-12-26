@@ -4,6 +4,7 @@ import {
 	type IndicatorDefinition,
 	atr,
 	bollinger,
+	cci,
 	computeIndicator,
 	ema,
 	highest,
@@ -232,6 +233,20 @@ function obvRef(c: number[], v: number[]): number[] {
 	return out;
 }
 
+function cciRef(x: number[], n: number): number[] {
+	return x.map((value, i) => {
+		const w = window(x, i, n);
+		if (w === null) {
+			return NaN;
+		}
+		const mean = w.reduce((a, b) => a + b, 0) / n;
+		return (value - mean) / (0.015 * (w.reduce((a, b) => a + Math.abs(b - mean), 0) / n));
+	});
+}
+
+/** (high + low + close) / 3, as the engine hands it to an input that names hlc3. */
+const typical = ({ h, l, c }: Pick<Bars, 'h' | 'l' | 'c'>): number[] => h.map((high, i) => (high + l[i]! + c[i]!) / 3);
+
 // Data: a random walk long enough to cross several chunk boundaries, with gaps.
 
 interface Bars {
@@ -378,6 +393,22 @@ describe('indicator kernels against brute force', () => {
 				// Whole volumes: the sum is exact.
 				expect(mismatch(output, obvRef(data.c, data.v), 0)).toBeNull();
 			});
+
+			it('cci', () => {
+				const prices = typical(data);
+				for (const period of [2, 20]) {
+					const output = run(cci, { period }, [prices], first)[0]!;
+					expect(mismatch(output, cciRef(prices, period), 1e-8)).toBeNull();
+				}
+				// A flat window has no deviation to measure by, whatever the rounding of its price.
+				expect(Array.from(run(cci, { period: 3 }, [[0.1, 0.1, 0.1, 0.1, 0.2]], first)[0]!)).toEqual([
+					NaN,
+					NaN,
+					NaN,
+					NaN,
+					expect.closeTo(100, 8),
+				]);
+			});
 		});
 	}
 
@@ -424,6 +455,7 @@ describe('indicator kernels against brute force', () => {
 			[vwap, {}, [clean.h, clean.l, clean.c, clean.v, clean.t]],
 			[highest, { period: 20 }, [clean.h]],
 			[lowest, { period: 20 }, [clean.l]],
+			[cci, {}, [typical(clean)]],
 			[obv, {}, [clean.c, clean.v]],
 		];
 		for (const [definition, values, inputs] of cases) {
@@ -456,6 +488,7 @@ describe('indicator kernels against brute force', () => {
 			[bollinger, {}, b => [b.c]],
 			[stochastic, {}, b => [b.h, b.l, b.c]],
 			[highest, { period: 50 }, b => [b.h]],
+			[cci, {}, b => [typical(b)]],
 		];
 		for (const [definition, values, pick] of cases) {
 			const whole = run(definition, values, pick(data), FIRST);
