@@ -408,6 +408,84 @@ describe('drawings on a chart', () => {
 			expect(line.points()[0]!.price).toBeCloseTo(t.chart.priceScale().coordinateToPrice(from.y + 40)!, 6);
 		});
 
+		it.each(['body', 'handle'])('keeps a dragged %s under the pointer while the chart follows new bars', async part => {
+			t.chart.timeScale().setVisibleLogicalRange({ from: 900, to: 1002 });
+			await t.settle();
+			const line = t.chart.drawings().add({ type: 'verticalLine', points: [{ time: 950 * MINUTE, price: 100 }] });
+			await t.settle();
+			// The handle is at the price of the point, the body anywhere else.
+			const { x, y } = at(t, 950, 100);
+			const from = { x, y: part === 'handle' ? y : y + 60 };
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', from.x + 30, from.y);
+			t.runFrames();
+			const spacing = at(t, 1, 0).x - at(t, 0, 0).x;
+			const more = candles(1020);
+			for (let i = 1000; i < 1020; i++) {
+				const bar = { open: more.open[i]!, high: more.high[i]!, low: more.low[i]!, close: more.close[i]! };
+				series.update({ time: i * MINUTE, ...bar });
+			}
+			// What the frame that shows the bars draws, not one after it.
+			t.clearCalls();
+			await t.settle();
+			const lines = t.overlay.filter(call => call.name === 'moveTo' && call.strokeStyle === '#2962ff');
+			expect(lines.length).toBeGreaterThan(0);
+			for (const call of lines) {
+				expect(Math.abs((call.args[0] as number) - (from.x + 30))).toBeLessThan(spacing);
+			}
+			expect(t.chart.timeScale().getVisibleLogicalRange()!.to).toBeCloseTo(1022);
+			t.pointer('pointerup', from.x + 30, from.y);
+			t.runFrames();
+			expect(Math.abs(at(t, line.points()[0]!.time / MINUTE, 0).x - (from.x + 30))).toBeLessThan(spacing);
+		});
+
+		it('keeps the next point of a new drawing under the pointer while the chart follows new bars', async () => {
+			t.chart.timeScale().setVisibleLogicalRange({ from: 900, to: 1002 });
+			await t.settle();
+			const drawings = t.chart.drawings();
+			drawings.startTool('trendLine');
+			await t.settle();
+			const from = at(t, 940, 100);
+			const to = at(t, 960, 102);
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', to.x, to.y);
+			t.runFrames();
+			const { open, high, low, close } = candles(1010);
+			for (let i = 1000; i < 1010; i++) {
+				series.update({ time: i * MINUTE, open: open[i]!, high: high[i]!, low: low[i]!, close: close[i]! });
+			}
+			t.clearCalls();
+			await t.settle();
+			const ends = t.overlay.filter(call => call.name === 'lineTo' && call.strokeStyle === '#2962ff');
+			expect(ends.length).toBeGreaterThan(0);
+			for (const call of ends) {
+				expect(call.args[0]).toBeCloseTo(to.x, 6);
+			}
+			t.pointer('pointerup', to.x, to.y);
+			t.runFrames();
+			expect(
+				drawings
+					.list()[0]!
+					.points()
+					.map(point => point.time),
+			).toEqual([940 * MINUTE, 970 * MINUTE]);
+		});
+
+		it('keeps the price pressed under the pointer when the scale changes during a drag', async () => {
+			const line = t.chart.drawings().add({ type: 'horizontalLine', points: [{ time: 950 * MINUTE, price: 100 }] });
+			await t.settle();
+			const from = at(t, 930, 100);
+			t.pointer('pointerdown', from.x, from.y);
+			t.runFrames();
+			t.pointer('pointermove', from.x, from.y + 30);
+			t.runFrames();
+			t.chart.priceScale().setVisibleRange({ from: 50, to: 150 });
+			await t.settle();
+			expect(line.points()[0]!.price).toBeCloseTo(t.chart.priceScale().coordinateToPrice(from.y + 30)!, 6);
+		});
+
 		it('puts a drawing back where it was on Escape during a drag', async () => {
 			const drawings = t.chart.drawings();
 			const line = drawings.add(trend(920, 980));

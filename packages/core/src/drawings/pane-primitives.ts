@@ -463,6 +463,7 @@ export class PanePrimitives {
 		if (layers.top.update(bounds, this._viewEpoch)) {
 			updated = true;
 		}
+		this.drawings?.keepUnderPointer();
 		return updated;
 	}
 

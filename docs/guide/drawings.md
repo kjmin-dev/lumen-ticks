@@ -39,7 +39,8 @@ Tools: `trendLine`, `ray`, `extendedLine`, `horizontalLine`, `verticalLine`, `re
 has a `zIndex`.
 
 With the pointer: hovering a drawing shows its handles, pressing selects it, dragging moves it by
-whole bars, and dragging a handle moves that point. A rectangle and a price range have eight
+whole bars, and dragging a handle moves that point. What is dragged stays under the pointer while new
+bars scroll the chart or its price range changes. A rectangle and a price range have eight
 handles: the four corners and the middle of each edge (where the side is at least 20 pixels long).
 A corner moves in time and price and the middle of an edge along one of them, and what is opposite
 stays where it is. They are still two points, in `points()` and in the saved state: the handles are
