@@ -231,8 +231,12 @@ export interface DrawingsApi {
 	/** Stops the tool, dropping a drawing whose points are not all placed. */
 	cancelTool(): void;
 	activeTool(): DrawingType | null;
-	select(drawing: DrawingApi | string | null): void;
+	/** Selects a drawing, or several, instead of those selected; null for none. */
+	select(drawing: DrawingApi | string | readonly (DrawingApi | string)[] | null): void;
+	/** The selected drawing; of several, the one selected last. */
 	selected(): DrawingApi | null;
+	/** Every selected drawing, in the order they were selected. */
+	selection(): DrawingApi[];
 	hovered(): DrawingApi | null;
 	/** The topmost drawing at `(x, y)`, CSS pixels from the chart element's top left corner. */
 	hitTest(x: number, y: number): DrawingApi | null;
@@ -241,9 +245,12 @@ export interface DrawingsApi {
 	/**
 	 * Calls `handler` on an event; returns a function that stops it. `created` comes for drawings
 	 * added through `add` too; `changed` for changes through the API, and once at the end of a drag.
+	 * `selected` tells what `selected()` returns from now on, `selection` what `selection()` does: also
+	 * when a drawing joins or leaves those selected.
 	 */
 	subscribe(event: DrawingEvent, handler: (drawing: DrawingApi) => void): () => void;
 	subscribe(event: DrawingStateEvent, handler: (drawing: DrawingApi | null) => void): () => void;
+	subscribe(event: 'selection', handler: (drawings: DrawingApi[]) => void): () => void;
 }
 
 /** The options a new drawing of `type` has when it is given none. */

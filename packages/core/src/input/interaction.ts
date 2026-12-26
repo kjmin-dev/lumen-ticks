@@ -9,8 +9,8 @@ import type { InteractionOptions } from '../options.js';
 export interface PointerDelegate {
 	/** Whether a press should wait for the next frame to learn whether it pans or is taken. */
 	readonly active: boolean;
-	/** A press; returns true to take the gesture, false to let it pan. */
-	press(x: number, y: number, pointerType: string): boolean;
+	/** A press, with the shift key held or not; returns true to take the gesture, false to let it pan. */
+	press(x: number, y: number, pointerType: string, shift: boolean): boolean;
 	/** The pointer of a taken gesture moved. */
 	drag(x: number, y: number): void;
 	/** The pointer of a taken gesture was released. */
@@ -95,6 +95,9 @@ const GESTURE_MOVE = 1;
 const GESTURE_RELEASE = 2;
 const GESTURE_CANCEL = 3;
 const GESTURE_STRIDE = 4;
+/** Flags of a gesture input: a finger or a pen rather than a mouse, and the shift key held. */
+const FLAG_TOUCH = 1;
+const FLAG_SHIFT = 2;
 
 /**
  * Pointer and wheel input: dragging pans, the wheel and two-finger pinch zoom around the pointer,
@@ -144,7 +147,7 @@ export class Interaction {
 	 * Presses, moves and releases of the pointer pressed first, while a delegate is active: whether
 	 * the delegate takes a gesture depends on where the press is in the pane, a layout read that
 	 * waits for the frame. Until then they queue, in arrival order, as quadruples of a kind, the
-	 * client position and whether the pointer is a mouse (0) or not (1); consecutive moves merge.
+	 * client position and flags (`FLAG_TOUCH`, `FLAG_SHIFT`); consecutive moves merge.
 	 */
 	private _gestures = new Float64Array(8 * GESTURE_STRIDE);
 	private _gestureCount = 0;
@@ -311,7 +314,10 @@ export class Interaction {
 			const y = clientY - top;
 			if (kind === GESTURE_PRESS) {
 				this._delegatePressY = clientY;
-				taken = delegate !== null && delegate.press(x, y, gestures[i + 3] === 0 ? 'mouse' : 'touch');
+				const flags = gestures[i + 3]!;
+				taken =
+					delegate !== null &&
+					delegate.press(x, y, (flags & FLAG_TOUCH) === 0 ? 'mouse' : 'touch', (flags & FLAG_SHIFT) !== 0);
 				this._pressTaken = taken;
 			} else if (taken && delegate !== null) {
 				if (kind === GESTURE_MOVE) {
@@ -368,7 +374,7 @@ export class Interaction {
 		gestures[at] = kind;
 		gestures[at + 1] = event.clientX;
 		gestures[at + 2] = event.clientY;
-		gestures[at + 3] = event.pointerType === 'mouse' ? 0 : 1;
+		gestures[at + 3] = (event.pointerType === 'mouse' ? 0 : FLAG_TOUCH) | (event.shiftKey ? FLAG_SHIFT : 0);
 		this._gestureCount++;
 		this._host.invalidate(INVALIDATE_CURSOR);
 	}

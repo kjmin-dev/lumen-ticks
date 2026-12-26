@@ -54,7 +54,23 @@ Delete and Backspace remove the selected drawing (the chart takes keys once clic
 crosshair in `magnet` mode, points snap to the nearest open, high, low or close of their bar among
 the series on the drawing's scale (closes only in `nearest` mode). Touch reaches
 lines from further away than a mouse. Events: `created` (also for `add`), `changed` (API changes,
-and once at the end of a drag), `removed`, `selected` and `hovered`.
+and once at the end of a drag), `removed`, `selected`, `selection` and `hovered`.
+
+## Selecting several
+
+A click with Shift held adds a drawing to those selected, or takes it out. Dragging the body of one of
+them moves them all by the same bars and pixels, Delete removes them, Ctrl+C copies them, and each is
+one step to undo. Dragging a handle moves that point alone. Locked drawings among them stay where they
+are. A click without Shift selects one drawing again.
+
+```ts
+drawings.select([zone, 'line-1']); // instead of what was selected
+drawings.selection(); // all of them, in the order they were selected
+drawings.subscribe('selection', list => showToolbar(list));
+```
+
+`selected()` and the `selected` event are about one drawing as before: of several, the one selected
+last.
 
 ## Undo and redo
 
@@ -95,7 +111,7 @@ step of the event. During a drag or while a drawing is being placed, `undo` drop
 
 `drawings.duplicate(drawing)` adds a copy, with an id of its own and everything else as in the
 original, on top of the others and about 20 pixels beside it (whole bars across), towards the middle
-of the pane. Ctrl+C (Cmd+C) copies the selected drawing and Ctrl+V pastes it, further away each time, also
+of the pane. Ctrl+C (Cmd+C) copies the selected drawings and Ctrl+V pastes them, further away each time, also
 into another chart of the page. They do not touch the clipboard of the system, and without a selected
 drawing or something to paste the browser gets the key.
 
