@@ -94,6 +94,25 @@ describe('EngineCore', () => {
 		expect(refused.end).toBe(10);
 	});
 
+	it('gives way inside a batch of updates as long as a history', () => {
+		const core = new EngineCore();
+		run(core, { type: 'add', series: 1, kind: 'line' });
+		run(core, { type: 'set', series: 1, count: 2, data: line([0, 1], [0, 1]) });
+		const count = 5 * CHUNK_ROWS;
+		const batch = ticks(...Array.from({ length: count }, (_, i) => [1, i + 2, i + 2]));
+		const generator = core.run({ ...batch, seq: 1_000_000 });
+		let slices = 0;
+		let step = generator.next();
+		while (step.done !== true) {
+			slices++;
+			step = generator.next();
+		}
+		expect(slices).toBeGreaterThanOrEqual(5);
+		expect(step.value.end).toBe(count + 2);
+		const event = run(core, { type: 'window', level: 0, start: 0, count: count + 2, capacity: count + 2 });
+		expect(column(event, 1, 0).every((value, i) => value === i)).toBe(true);
+	});
+
 	it('refuses times that are not finite, and takes the bars after them', () => {
 		const core = new EngineCore();
 		run(core, { type: 'add', series: 1, kind: 'line' });

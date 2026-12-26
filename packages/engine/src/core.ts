@@ -1054,6 +1054,10 @@ export class EngineCore {
 				continue;
 			}
 			this._tick(state, data, offset + 1, seq, i, event, null);
+			if ((i & CHUNK_MASK) === CHUNK_MASK) {
+				// A gap filled with updates can be as long as a history, and is sliced like one.
+				yield;
+			}
 		}
 		this._endChanges(event, true);
 		if (this._busyWaiting()) {
