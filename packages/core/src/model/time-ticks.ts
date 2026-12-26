@@ -173,6 +173,15 @@ const BUILT_IN = new TimeFormat('', null, null);
 export const DATE_BARS = 20 * HOUR;
 
 /**
+ * Whether the only bar in view is a date. It has no interval to tell by, so the one before it
+ * does, and for the first bar held its time: daily bars are stamped 00:00 UTC, which one minute in
+ * 1,440 is.
+ */
+function isDate(time: Float64Array, row: number): boolean {
+	return row > 0 ? time[row]! - time[row - 1]! >= DATE_BARS : time[row]! % DAY === 0;
+}
+
+/**
  * Time-axis ticks for the visible bars.
  *
  * Labels sit on bars that start a calendar interval (the first bar at or after each boundary of
@@ -223,7 +232,7 @@ export class TimeTicks {
 			return;
 		}
 		const interval = typicalInterval(time, from, to);
-		this.dates = interval / rowBars >= DATE_BARS;
+		this.dates = to - from > 1 ? interval / rowBars >= DATE_BARS : rowBars === 1 && isDate(time, from);
 		this._zone = this.dates ? UTC : zone;
 		this._sessions = this.dates ? null : sessions;
 		const target = interval * barsPerLabel;

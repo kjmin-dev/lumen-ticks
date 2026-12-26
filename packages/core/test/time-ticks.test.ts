@@ -310,6 +310,21 @@ describe('TimeTicks in a time zone', () => {
 		expect(ticks.dates).toBe(false);
 	});
 
+	it('takes a single bar at 00:00 UTC for a daily one', () => {
+		const ticks = new TimeTicks();
+		const update = (time: number[], from: number, rowBars = 1): [boolean, string | undefined] => {
+			ticks.update(Float64Array.from(time), from, from + 1, 20, newYork, null, undefined, rowBars);
+			return [ticks.dates, ticks.labels[0]];
+		};
+		const day = Date.UTC(2024, 5, 3);
+		expect(update([day], 0)).toEqual([true, '3']);
+		expect(update([day + 90 * MINUTE], 0)).toEqual([false, '2']);
+		expect(update([day], 0, 16)[0]).toBe(false);
+		// The bar before says more than the time does.
+		expect(update([day - DAY, day], 1)[0]).toBe(true);
+		expect(update([day - MINUTE, day], 1)[0]).toBe(false);
+	});
+
 	it('costs no Intl call once the zone covers the bars', () => {
 		const zone = timeZone('Europe/Paris');
 		const time = bars(Date.UTC(2021, 0, 1), Date.UTC(2023, 0, 1), 10 * MINUTE);
