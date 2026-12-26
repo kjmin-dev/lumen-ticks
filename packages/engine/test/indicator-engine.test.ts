@@ -95,6 +95,8 @@ function specs(): Spec[] {
 	list.push({ definition: list[byName('ema')]!.definition, values: { period: 5 }, inputs: [[byName('macd'), 1]] });
 	list.push({ definition: list[byName('wma')]!.definition, values: { period: 7 }, inputs: [list.length - 2] });
 	list.push({ definition: smaDef, values: { period: 50 }, inputs: ['high'] });
+	const vwap = list[byName('vwap')]!;
+	list.push({ ...vwap, values: { offset: 90 * MIN } });
 	for (const input of ['hl2', 'hlc3', 'ohlc4']) {
 		list.push({ definition: smaDef, values: { period: 1 }, inputs: [input] });
 	}

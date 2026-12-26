@@ -814,7 +814,11 @@ describe('chart state', () => {
 			t.chart.restoreState({
 				version: 1,
 				series: [{ id: 'a', type: 'line' }],
-				indicators: [{ id: 'i', name: 'sma', source: { series: 'a' } }],
+				indicators: [
+					{ id: 'i', name: 'sma', source: { series: 'a' } },
+					// Saved before vwap had an offset.
+					{ id: 'v', name: 'vwap', source: { series: 'a' }, params: { anchor: 3_600_000 } },
+				],
 				drawings: [{ id: 'd', type: 'horizontalLine', points: [{ time: 0, price: 1 }] }],
 			} as unknown as ChartState);
 			const state = t.chart.saveState();
@@ -824,6 +828,7 @@ describe('chart state', () => {
 				order: 0,
 			});
 			expect(state.indicators![0]).toMatchObject({ params: { period: 20 }, inputs: ['close'], order: 1 });
+			expect(state.indicators![1]!.params).toEqual({ anchor: 3_600_000, offset: 0 });
 			expect(state.drawings![0]).toMatchObject({ zIndex: 0, priceScaleId: 'default', options: { lineWidth: 2 } });
 		});
 	});

@@ -581,8 +581,9 @@ export function stochasticKernel(
 
 /**
  * Volume-weighted average price of the typical price (high + low + close) / 3, restarting at every
- * multiple of `anchor` milliseconds of bar time (UTC days by default; 0 never restarts). Inputs:
- * high, low, close, volume, time. Cumulative. State: started, period, price times volume, volume.
+ * multiple of `anchor` milliseconds of bar time (UTC days by default; 0 never restarts), `offset`
+ * milliseconds later. Inputs: high, low, close, volume, time. Params: anchor, offset. Cumulative.
+ * State: started, period, price times volume, volume.
  */
 export function vwapKernel(
 	buffer: Float64Array,
@@ -593,13 +594,14 @@ export function vwapKernel(
 	params: Float64Array,
 ): void {
 	const anchor = params[0]!;
+	const offsetTime = params[1]!;
 	const stride = buffer.length / 6;
 	let period = state[1]!;
 	let weighted = state[2]!;
 	let volume = state[3]!;
 	for (let r = offset, end = offset + length; r < end; r++) {
 		const time = buffer[4 * stride + r]!;
-		const current = anchor > 0 ? Math.floor(time / anchor) : 0;
+		const current = anchor > 0 ? Math.floor((time - offsetTime) / anchor) : 0;
 		if (state[0] === 0 || current !== period) {
 			state[0] = 1;
 			period = current;

@@ -50,13 +50,18 @@ the same bits as a full computation.
 | `bollinger`  | `close`                                  | `period` 20, `multiplier` 2            | `upper`, `middle`, `lower`    |
 | `atr`        | `high`, `low`, `close`                   | `period` 14                            | `value`                       |
 | `stochastic` | `high`, `low`, `close`                   | `kPeriod` 14, `kSmooth` 1, `dPeriod` 3 | `k`, `d`                      |
-| `vwap`       | `high`, `low`, `close`, `volume`, `time` | `anchor` 86400000                      | `value`                       |
+| `vwap`       | `high`, `low`, `close`, `volume`, `time` | `anchor` 86400000, `offset` 0          | `value`                       |
 | `highest`    | `high`                                   | `period` 20                            | `value`                       |
 | `lowest`     | `low`                                    | `period` 20                            | `value`                       |
 
 Exponential averages start from the simple average of their first `period` values, and RSI and ATR
 smooth as Wilder did (an exponential average with weight 1 / `period`). `vwap` restarts at every
-multiple of `anchor` milliseconds of UTC time, by default every UTC day, and never with 0.
+multiple of `anchor` milliseconds of UTC time, by default every UTC day, and never with 0. `offset`,
+also in milliseconds, moves the restarts: `{ offset: 23 * 3_600_000 }` for a trading day that opens
+at 23:00 UTC, or `{ anchor: 7 * 86_400_000, offset: 4 * 86_400_000 }` for weeks from Monday on (time 0
+was a Thursday). It is a fixed offset and does not follow daylight saving time: a session that opens
+at 17:00 in New York is at 22:00 UTC in winter and 21:00 in summer, so set it again when the clocks
+change, or for the dates in view.
 
 ## Histograms of your own data
 

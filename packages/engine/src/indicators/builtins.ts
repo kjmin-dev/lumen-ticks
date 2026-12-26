@@ -138,7 +138,10 @@ export const vwap: IndicatorDefinition = {
 	name: 'vwap',
 	inputs: ['high', 'low', 'close', 'volume', 'time'],
 	outputs: [{ name: 'value', color: '#ec407a' }],
-	params: [{ name: 'anchor', default: 86_400_000, min: 0 }],
+	params: [
+		{ name: 'anchor', default: 86_400_000, min: 0 },
+		{ name: 'offset', default: 0 },
+	],
 	kernel: vwapKernel,
 	stateSize: constant(4),
 	lookback: constant(0),

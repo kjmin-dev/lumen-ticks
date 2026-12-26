@@ -190,13 +190,21 @@ function stochasticRef(
 	return [kLine, smaRef(kLine, d)];
 }
 
-function vwapRef(h: number[], l: number[], c: number[], v: number[], t: number[], anchor: number): number[] {
+function vwapRef(
+	h: number[],
+	l: number[],
+	c: number[],
+	v: number[],
+	t: number[],
+	anchor: number,
+	offset = 0,
+): number[] {
 	const out: number[] = [];
 	let period = NaN;
 	let weighted = 0;
 	let volume = 0;
 	for (let i = 0; i < h.length; i++) {
-		const current = anchor > 0 ? Math.floor(t[i]! / anchor) : 0;
+		const current = anchor > 0 ? Math.floor((t[i]! - offset) / anchor) : 0;
 		if (current !== period) {
 			period = current;
 			weighted = 0;
@@ -356,6 +364,30 @@ describe('indicator kernels against brute force', () => {
 			});
 		});
 	}
+
+	it('vwap restarts `offset` later than the anchor', () => {
+		const HOUR = 3_600_000;
+		const DAY = 24 * HOUR;
+		const start = Date.UTC(2026, 0, 5);
+		const restarts = (values: Record<string, number>, step: number, count: number): string[] => {
+			const t = Array.from({ length: count }, (_, i) => start + i * step);
+			const price = t.map((_, i) => 100 + i);
+			const output = run(vwap, values, [price, price, price, price.map(() => 1), t])[0]!;
+			// The price rises, so the average is that of its bar only where it starts.
+			return t.filter((_, i) => i > 0 && output[i] === price[i]).map(time => new Date(time).toISOString().slice(0, 13));
+		};
+		// A session that opens at 23:00 UTC, given as either side of midnight.
+		expect(restarts({ offset: 23 * HOUR }, HOUR, 48)).toEqual(['2026-01-05T23', '2026-01-06T23']);
+		expect(restarts({ offset: -HOUR }, HOUR, 48)).toEqual(['2026-01-05T23', '2026-01-06T23']);
+		// Time 0 was a Thursday: a week from Monday on starts four days later.
+		expect(restarts({ anchor: 7 * DAY }, DAY, 14)).toEqual(['2026-01-08T00', '2026-01-15T00']);
+		expect(restarts({ anchor: 7 * DAY, offset: 4 * DAY }, DAY, 14)).toEqual(['2026-01-12T00']);
+		for (const offset of [5.5 * HOUR, -3 * HOUR]) {
+			const output = run(vwap, { offset }, [data.h, data.l, data.c, data.v, data.t], FIRST)[0]!;
+			const expected = vwapRef(data.h, data.l, data.c, data.v, data.t, DAY, offset);
+			expect(mismatch(output, expected, 1e-9)).toBeNull();
+		}
+	});
 
 	it('chains: an SMA of an RSI is the SMA of the RSI values', () => {
 		const values = run(rsi, {}, [data.c])[0]!;
